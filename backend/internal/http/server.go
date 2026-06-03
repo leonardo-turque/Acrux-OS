@@ -1,0 +1,259 @@
+package http
+
+import (
+	"context"
+	"database/sql"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"sirius-os/backend/internal/auth"
+	"sirius-os/backend/internal/config"
+	emailservice "sirius-os/backend/internal/email"
+	"sirius-os/backend/internal/facialclient"
+	"sirius-os/backend/internal/identity"
+	"sirius-os/backend/internal/operations"
+	"sirius-os/backend/internal/security"
+	"sirius-os/backend/internal/sessions"
+	"sirius-os/backend/internal/users"
+)
+
+type pendingRegistration struct {
+	Email        string
+	FullName     string
+	BirthDate    time.Time
+	CPFHash      string
+	CPFLast4     string
+	PasswordHash string
+	ExpiresAt    time.Time
+}
+
+type Server struct {
+	cfg               config.Config
+	logger            *slog.Logger
+	db                *sql.DB
+	identity          *identity.Repository
+	facialClient      *facialclient.Client
+	emailer           *emailservice.Service
+	users             *users.Repository
+	ops               *operations.Repository
+	sessions          *sessions.Repository
+	limiter           *security.Limiter
+	argon2Conf        auth.Argon2Config
+	adminPasswordHash string
+
+	pendingMu sync.Mutex
+	pending   map[string]pendingRegistration
+
+	adminSessionsMu sync.Mutex
+	adminSessions   map[string]time.Time
+}
+
+func NewServer(cfg config.Config, logger *slog.Logger, db *sql.DB) *Server {
+	argon2Conf := auth.DefaultArgon2Config()
+	adminPasswordHash := ""
+	if strings.TrimSpace(cfg.Admin.Password) != "" {
+		hash, err := auth.HashPassword(cfg.Admin.Password, argon2Conf)
+		if err != nil {
+			panic(err)
+		}
+		adminPasswordHash = hash
+	}
+	sanitizedCfg := cfg
+	sanitizedCfg.Admin.Password = ""
+	if strings.TrimSpace(cfg.Admin.Email) != "" && strings.TrimSpace(cfg.Admin.Password) != "" {
+		logger.Info("admin credentials loaded: true")
+	} else {
+		logger.Info("admin credentials loaded: false")
+	}
+
+	return &Server{
+		cfg:      sanitizedCfg,
+		logger:   logger,
+		db:       db,
+		identity: identity.NewRepository(db),
+		facialClient: facialclient.New(facialclient.Config{
+			URL:             cfg.Face.APIURL,
+			Secret:          cfg.Face.APISecret,
+			Timeout:         cfg.Face.APITimeout,
+			Model:           cfg.Face.Model,
+			DetectorBackend: cfg.Face.DetectorBackend,
+			DistanceMetric:  cfg.Face.DistanceMetric,
+		}),
+		users:             users.NewRepository(db),
+		ops:               operations.NewRepository(db, operations.WithAttachmentStorage(cfg.Upload.Dir, cfg.Upload.MaxAttachments, cfg.Upload.MaxAttachmentBytes)),
+		sessions:          sessions.NewRepository(db),
+		emailer:           emailservice.NewService(cfg.Email, logger),
+		limiter:           security.NewLimiter(cfg.Rate.Requests, cfg.Rate.Window, cfg.Auth.LockoutAttempts, cfg.Auth.LockoutWindow),
+		argon2Conf:        argon2Conf,
+		adminPasswordHash: adminPasswordHash,
+		pending:           make(map[string]pendingRegistration),
+		adminSessions:     make(map[string]time.Time),
+	}
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /health", s.health)
+	mux.HandleFunc("GET /ready", s.ready)
+	mux.HandleFunc("GET /api/v1/system/status", s.systemStatus)
+	mux.HandleFunc("POST /api/v1/auth/register/start", s.registerStart)
+	mux.HandleFunc("POST /api/v1/auth/register/precheck", s.registerPrecheck)
+	mux.HandleFunc("POST /api/v1/auth/register/face", s.registerFace)
+	mux.HandleFunc("POST /api/v1/auth/register/email/verify", s.registerEmailVerify)
+	mux.HandleFunc("GET /api/v1/auth/register/status/{id}", s.registerStatus)
+	mux.HandleFunc("POST /api/v1/auth/email/send-code", s.resendEmailCode)
+	mux.HandleFunc("POST /api/v1/auth/email/verify-code", s.registerEmailVerify)
+	mux.HandleFunc("POST /api/v1/auth/login", s.login)
+	mux.HandleFunc("POST /api/v1/auth/login/face", s.loginFace)
+	mux.HandleFunc("POST /api/v1/auth/logout", s.withAuth(s.logout))
+	mux.HandleFunc("GET /api/v1/auth/me", s.withAuth(s.session))
+	mux.HandleFunc("GET /api/v1/auth/session", s.withAuth(s.session))
+	mux.HandleFunc("POST /api/v1/auth/password/forgot", s.passwordForgot)
+	mux.HandleFunc("POST /api/v1/auth/password/verify-code", s.passwordVerifyCode)
+	mux.HandleFunc("POST /api/v1/auth/password/reset", s.passwordReset)
+	mux.HandleFunc("GET /api/v1/dashboard/me", s.withAuth(s.dashboardMe))
+	mux.HandleFunc("GET /api/v1/dashboard/me/activity", s.withAuth(s.dashboardActivity))
+	mux.HandleFunc("POST /api/v1/admin/login", s.adminLogin)
+	mux.HandleFunc("POST /api/v1/admin/logout", s.withAdminAuth(s.adminLogout))
+	mux.HandleFunc("GET /api/v1/admin/me", s.withAdminAuth(s.adminMe))
+	mux.HandleFunc("GET /api/v1/admin/dashboard", s.withAdminAuth(s.adminDashboard))
+	mux.HandleFunc("GET /api/v1/admin/registrations", s.withAdminAuth(s.adminListRegistrations))
+	mux.HandleFunc("GET /api/v1/admin/registrations/{id}", s.withAdminAuth(s.adminGetRegistration))
+	mux.HandleFunc("POST /api/v1/admin/registrations/{id}/approve", s.withAdminAuth(s.adminApproveRegistration))
+	mux.HandleFunc("POST /api/v1/admin/registrations/{id}/reject", s.withAdminAuth(s.adminRejectRegistration))
+	mux.HandleFunc("GET /api/v1/admin/users", s.withAdminAuth(s.adminListUsers))
+	mux.HandleFunc("POST /api/v1/admin/users/{id}/block", s.withAdminAuth(s.adminBlockUser))
+	mux.HandleFunc("POST /api/v1/manager/members/{id}/block", s.withAuth(s.managerBlockUser))
+	mux.HandleFunc("POST /api/v1/admin/users/{id}/unblock", s.withAdminAuth(s.adminUnblockUser))
+	mux.HandleFunc("DELETE /api/v1/admin/users/{id}", s.withAdminAuth(s.adminDeleteUser))
+	mux.HandleFunc("GET /api/v1/areas", s.areasList)
+	mux.HandleFunc("GET /api/v1/managed-areas", s.managedAreasList)
+	mux.HandleFunc("GET /api/v1/areas/{id}/members", s.areasMembers)
+	mux.HandleFunc("PUT /api/v1/areas/{id}/members/{userId}/minimum-hours", s.areaMemberMinimumHoursUpdate)
+	mux.HandleFunc("GET /api/v1/calendar/events", s.calendarEvents)
+	mux.HandleFunc("POST /api/v1/calendar/events", s.calendarCreateEvent)
+	mux.HandleFunc("GET /api/v1/calendar/events/{id}", s.calendarGetEvent)
+	mux.HandleFunc("DELETE /api/v1/calendar/events/{id}", s.calendarDeleteEvent)
+	mux.HandleFunc("GET /api/v1/manager/events", s.managerEvents)
+	mux.HandleFunc("POST /api/v1/manager/events", s.managerCreateEvent)
+	mux.HandleFunc("GET /api/v1/manager/events/{id}", s.managerGetEvent)
+	mux.HandleFunc("PATCH /api/v1/manager/events/{id}", s.managerUpdateEvent)
+	mux.HandleFunc("DELETE /api/v1/manager/events/{id}", s.managerEventDelete)
+	mux.HandleFunc("GET /api/v1/manager/events/{id}/attendance", s.managerEventAttendance)
+	mux.HandleFunc("GET /api/v1/manager/events/{id}/attendance.csv", s.managerEventAttendanceCSV)
+	mux.HandleFunc("PATCH /api/v1/manager/events/{id}/participants/{userId}", s.managerEventParticipantUpdate)
+	mux.HandleFunc("POST /api/v1/manager/events/{id}/cancel", s.managerEventCancel)
+	mux.HandleFunc("GET /api/v1/schedules/required", s.requiredSchedules)
+	mux.HandleFunc("POST /api/v1/schedules/required/area", s.requiredScheduleAreaCreate)
+	mux.HandleFunc("POST /api/v1/schedules/required/member", s.requiredScheduleMemberCreate)
+	mux.HandleFunc("GET /api/v1/attendance/me", s.withAuth(s.attendanceMe))
+	mux.HandleFunc("GET /api/v1/attendance/{id}", s.withAuth(s.attendanceGet))
+	mux.HandleFunc("POST /api/v1/attendance/start", s.withAuth(s.attendanceStart))
+	mux.HandleFunc("POST /api/v1/attendance/finish", s.withAuth(s.attendanceFinish))
+	mux.HandleFunc("POST /api/v1/attendance/{id}/adjustments", s.withAuth(s.attendanceAdjustmentCreateForSession))
+	mux.HandleFunc("POST /api/v1/attendance/adjustments", s.withAuth(s.attendanceAdjustmentCreate))
+	mux.HandleFunc("GET /api/v1/attendance/adjustments/pending", s.attendancePendingAdjustments)
+	mux.HandleFunc("GET /api/v1/attendance/adjustments", s.attendanceAdjustments)
+	mux.HandleFunc("POST /api/v1/attendance/adjustments/{id}/approve", s.attendanceAdjustmentApprove)
+	mux.HandleFunc("POST /api/v1/attendance/adjustments/{id}/reject", s.attendanceAdjustmentReject)
+	mux.HandleFunc("GET /api/v1/reports/attendance", s.reportsDashboard)
+	mux.HandleFunc("GET /api/v1/reports/activity", s.reportsDashboard)
+	mux.HandleFunc("GET /api/v1/reports/hours", s.reportsDashboard)
+	mux.HandleFunc("GET /api/v1/reports/dashboard", s.reportsDashboard)
+	mux.HandleFunc("GET /api/v1/reports/export.csv", s.reportsExportCSV)
+	mux.HandleFunc("POST /api/v1/account/change-email/start", s.withAuth(s.accountChangeEmailStart))
+	mux.HandleFunc("POST /api/v1/account/change-email/verify", s.withAuth(s.accountChangeEmailVerify))
+	mux.HandleFunc("POST /api/v1/account/change-password", s.withAuth(s.accountChangePassword))
+
+	return s.withRecover(
+		s.withCORS(
+			s.withSecurityHeaders(
+				s.withLogging(mux),
+			),
+		),
+	)
+}
+
+func (s *Server) Start(ctx context.Context) error {
+	httpServer := &http.Server{
+		Addr:         ":" + s.cfg.HTTP.Port,
+		Handler:      s.Handler(),
+		ReadTimeout:  s.cfg.HTTP.ReadTimeout,
+		WriteTimeout: s.cfg.HTTP.WriteTimeout,
+		IdleTimeout:  s.cfg.HTTP.IdleTimeout,
+	}
+
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = httpServer.Shutdown(shutdownCtx)
+	}()
+
+	s.logger.Info("http server iniciado", "port", s.cfg.HTTP.Port)
+	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		return err
+	}
+	return nil
+}
+
+func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status": "ok",
+		"time":   time.Now().UTC(),
+	})
+}
+
+func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
+	if s.db != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := s.db.PingContext(ctx); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"status":   "not_ready",
+				"database": "error",
+				"time":     time.Now().UTC(),
+			})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":   "ready",
+		"database": "ok",
+		"time":     time.Now().UTC(),
+	})
+}
+
+func (s *Server) systemStatus(w http.ResponseWriter, r *http.Request) {
+	databaseStatus := "ok"
+	if s.db != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := s.db.PingContext(ctx); err != nil {
+			databaseStatus = "error"
+		}
+	}
+	facialHealth := "error"
+	facialReady := false
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	if health, err := s.facialClient.Health(ctx); err == nil && health != "" {
+		facialHealth = health
+	}
+	if ready, err := s.facialClient.Ready(ctx); err == nil {
+		facialReady = ready.Status == "ready" && ready.ModelLoaded && ready.DetectorLoaded
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"backend":  "ok",
+		"database": databaseStatus,
+		"facial": map[string]any{
+			"health": facialHealth,
+			"ready":  facialReady,
+		},
+		"time": time.Now().UTC(),
+	})
+}

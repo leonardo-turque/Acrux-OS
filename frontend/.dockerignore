@@ -1,0 +1,14 @@
+.git
+.gitignore
+.env
+.env.*
+Dockerfile
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
+coverage/
+*.log
+tmp/

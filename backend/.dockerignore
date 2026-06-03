@@ -1,0 +1,12 @@
+.git
+.gitignore
+.env
+.env.*
+Dockerfile
+bin/
+coverage/
+coverage.out
+*.log
+*.test
+tmp/
+uploads/

@@ -1,0 +1,212 @@
+# Sirius OS VPS stack.
+# Copy this file to a VPS with Docker installed and run:
+#   docker compose up -d
+
+services:
+  secrets-init:
+    image: docker.io/library/alpine:3.20
+    container_name: sirius_os_secrets_init
+    restart: "no"
+    command:
+      - sh
+      - -eu
+      - -c
+      - |
+        apk add --no-cache openssl >/dev/null
+        cd /run/sirius-secrets
+        write_once() {
+          file="$$1"
+          value="$$2"
+          if [ ! -s "$$file" ]; then
+            printf "%s" "$$value" > "$$file"
+          fi
+          chown 10001:10001 "$$file"
+          chmod 0400 "$$file"
+        }
+        write_once postgres_user "sirius_$(openssl rand -hex 4)"
+        write_once postgres_password "$(openssl rand -base64 48 | tr -d '\n')"
+        write_once postgres_db "sirius_os"
+        write_once jwt_secret "$(openssl rand -base64 96 | tr -d '\n')"
+        write_once cpf_hash_pepper "$(openssl rand -base64 64 | tr -d '\n')"
+        write_once biometric_encryption_key "$(openssl rand -base64 64 | tr -d '\n')"
+        write_once admin_password "$(openssl rand -base64 36 | tr -d '\n')"
+        write_once admin_session_secret "$(openssl rand -base64 64 | tr -d '\n')"
+        write_once facial_api_secret "$(openssl rand -base64 64 | tr -d '\n')"
+        echo "Sirius OS secrets are ready."
+    volumes:
+      - sirius_os_secrets:/run/sirius-secrets
+    networks:
+      - sirius_os_private
+
+  postgres:
+    image: docker.io/library/postgres:16-alpine
+    container_name: sirius_os_postgres
+    restart: unless-stopped
+    environment:
+      TZ: America/Sao_Paulo
+      POSTGRES_USER_FILE: /run/sirius-secrets/postgres_user
+      POSTGRES_PASSWORD_FILE: /run/sirius-secrets/postgres_password
+      POSTGRES_DB_FILE: /run/sirius-secrets/postgres_db
+    volumes:
+      - sirius_os_postgres_data:/var/lib/postgresql/data
+      - sirius_os_secrets:/run/sirius-secrets:ro
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
+    networks:
+      - sirius_os_private
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$(cat /run/sirius-secrets/postgres_user)\" -d \"$$(cat /run/sirius-secrets/postgres_db)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  facial:
+    image: ghcr.io/leonardo-turque/sirius-os/sirius-os-facial:latest
+    container_name: sirius_os_facial
+    restart: unless-stopped
+    environment:
+      TZ: America/Sao_Paulo
+      FACIAL_API_HOST: 0.0.0.0
+      FACIAL_API_PORT: "8090"
+      FACIAL_API_SECRET_FILE: /run/sirius-secrets/facial_api_secret
+      FACIAL_MODEL: ArcFace
+      FACIAL_DETECTOR_BACKEND: retinaface
+      FACIAL_FALLBACK_DETECTOR_BACKEND: opencv
+      FACIAL_DISTANCE_METRIC: cosine
+      FACIAL_VERIFY_THRESHOLD: "0.68"
+      FACIAL_MIN_LAPLACIAN_VARIANCE: "35"
+      TF_CPP_MIN_LOG_LEVEL: "2"
+    volumes:
+      - sirius_os_deepface_models:/home/sirius/.deepface
+      - sirius_os_secrets:/run/sirius-secrets:ro
+    expose:
+      - "8090"
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
+    networks:
+      - sirius_os_private
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8090/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  backend:
+    image: ghcr.io/leonardo-turque/sirius-os/sirius-os-backend:latest
+    container_name: sirius_os_backend
+    restart: unless-stopped
+    environment:
+      TZ: America/Sao_Paulo
+      APP_ENV: production
+      APP_TIMEZONE: America/Sao_Paulo
+      API_PORT: "8080"
+      BACKEND_READ_TIMEOUT: 30s
+      BACKEND_WRITE_TIMEOUT: 180s
+      BACKEND_IDLE_TIMEOUT: 120s
+      ALLOWED_ORIGINS: http://localhost,http://127.0.0.1
+
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_NAME_FILE: /run/sirius-secrets/postgres_db
+      DATABASE_USER_FILE: /run/sirius-secrets/postgres_user
+      DATABASE_PASSWORD_FILE: /run/sirius-secrets/postgres_password
+      POSTGRES_SSLMODE: disable
+      POSTGRES_MAX_OPEN_CONNS: "20"
+      POSTGRES_MAX_IDLE_CONNS: "10"
+      POSTGRES_CONN_MAX_LIFETIME: 30m
+
+      JWT_ISSUER: sirius-os
+      JWT_ACCESS_TTL: 15m
+      JWT_REFRESH_TTL: 168h
+      JWT_SECRET_FILE: /run/sirius-secrets/jwt_secret
+      CPF_HASH_PEPPER_FILE: /run/sirius-secrets/cpf_hash_pepper
+      BIOMETRIC_ENCRYPTION_KEY_FILE: /run/sirius-secrets/biometric_encryption_key
+      SESSION_COOKIE_NAME: sirius_session
+      SESSION_SECURE_COOKIE: "false"
+      ADMIN_EMAIL: admin@sirius.local
+      ADMIN_PASSWORD_FILE: /run/sirius-secrets/admin_password
+      ADMIN_SESSION_SECRET_FILE: /run/sirius-secrets/admin_session_secret
+      RATE_LIMIT_REQUESTS: "10"
+      RATE_LIMIT_WINDOW: 1m
+      AUTH_LOCKOUT_ATTEMPTS: "5"
+      AUTH_LOCKOUT_WINDOW: 15m
+
+      FACIAL_API_URL: http://facial:8090
+      FACIAL_API_SECRET_FILE: /run/sirius-secrets/facial_api_secret
+      FACIAL_API_TIMEOUT_SECONDS: "120"
+      FACIAL_API_STARTUP_TIMEOUT_SECONDS: "300"
+      FACIAL_MODEL: ArcFace
+      FACIAL_DETECTOR_BACKEND: retinaface
+      FACIAL_DISTANCE_METRIC: cosine
+      FACIAL_VERIFY_THRESHOLD: "0.68"
+      FACIAL_IDENTIFICATION_THRESHOLD: "0.55"
+      FACIAL_IDENTIFICATION_MARGIN: "0.08"
+      FACE_REGISTER_TOKEN_TTL: 15m
+
+      UPLOAD_DIR: /var/lib/sirius-os/uploads
+      UPLOAD_MAX_ATTACHMENTS: "10"
+      UPLOAD_MAX_ATTACHMENT_BYTES: "2097152"
+
+      EMAIL_DEV_MODE: "false"
+      SMTP_HOST: localhost
+      SMTP_PORT: "587"
+      SMTP_USERNAME: sirius
+      SMTP_PASSWORD: disabled
+      SMTP_FROM_EMAIL: no-reply@sirius.local
+      SMTP_FROM_NAME: Sirius OS
+      SMTP_USE_TLS: "true"
+      EMAIL_CODE_TTL_MINUTES: "15"
+    volumes:
+      - sirius_os_uploads:/var/lib/sirius-os/uploads
+      - sirius_os_secrets:/run/sirius-secrets:ro
+    expose:
+      - "8080"
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      facial:
+        condition: service_healthy
+    networks:
+      - sirius_os_private
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ready >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  frontend:
+    image: ghcr.io/leonardo-turque/sirius-os/sirius-os-frontend:latest
+    container_name: sirius_os_frontend
+    restart: unless-stopped
+    environment:
+      TZ: America/Sao_Paulo
+    ports:
+      - "80:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - sirius_os_private
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+networks:
+  sirius_os_private:
+    driver: bridge
+
+volumes:
+  sirius_os_secrets:
+  sirius_os_postgres_data:
+  sirius_os_uploads:
+  sirius_os_deepface_models:

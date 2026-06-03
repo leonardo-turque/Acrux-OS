@@ -1,0 +1,17 @@
+.git/
+.github/
+.env
+.env.*
+**/node_modules/
+**/dist/
+**/build/
+**/bin/
+**/coverage/
+**/.vite/
+**/.pytest_cache/
+**/.venv/
+**/__pycache__/
+**/*.pyc
+*.log
+tmp/
+uploads/

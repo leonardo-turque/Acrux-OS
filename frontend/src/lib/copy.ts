@@ -1,0 +1,16 @@
+export const messages = {
+  genericError: "Não foi possível concluir a ação. Tente novamente.",
+  forbidden: "Você não tem permissão para acessar esta área.",
+  accountNotFound: "Não encontramos sua conta. Verifique os dados e tente novamente.",
+  registrationSent: "Seu cadastro foi enviado para aprovação da administração.",
+  emailConfirmed: "Seu email foi confirmado com sucesso.",
+  facialLoading: "O reconhecimento facial ainda está iniciando. Tente novamente em alguns segundos.",
+  noFace: "Nenhum rosto foi detectado. Posicione seu rosto no centro da câmera.",
+  cameraPreparing: "Preparando a câmera...",
+  cameraCenterFace: "Centralize seu rosto no quadro",
+  faceVerifying: "Verificando sua identidade...",
+  faceConfirmed: "Identidade confirmada",
+  faceRejected: "Não foi possível confirmar sua identidade",
+  cameraDenied: "Permissão da câmera negada",
+  noCamera: "Nenhuma câmera foi encontrada",
+};

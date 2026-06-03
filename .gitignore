@@ -1,0 +1,49 @@
+# OS/editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+logs/
+
+# Go
+backend/bin/
+backend/coverage.out
+backend/.cache/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts
+
+# Python/cache (for optional tooling)
+__pycache__/
+*.pyc
+.pytest_cache/
+facial-service/.venv/
+
+# Database/data
+*.sqlite3
+*.db
+instance/
+
+# Docker
+*.pid
+
+# Test artifacts
+coverage/
+
+# Sensitive exports
+*.pem
+*.key
+*.crt
