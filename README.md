@@ -90,7 +90,7 @@ Se encontrar um container local legado do projeto ocupando `5432`, o launcher pa
 Credenciais administrativas iniciais ficam no `.env`:
 
 ```env
-ADMIN_EMAIL=admin@robocep.com.br
+ADMIN_EMAIL=no-reply@robocep.com.br
 ADMIN_PASSWORD=change_me_strong_admin_password
 ```
 
