@@ -155,6 +155,8 @@ docker compose exec -T backend wget -qO- http://127.0.0.1:8080/ready
 curl -fsS http://127.0.0.1:${FRONTEND_HTTP_PORT:-80}/health
 ```
 
+No ambiente atual, o proxy publico deve apontar `painel.robocep.com.br` para a porta local configurada em `FRONTEND_HTTP_PORT`, mantendo o app bindado somente em `127.0.0.1`.
+
 Com Podman, substitua por `podman compose` ou `podman-compose`, conforme instalado.
 
 ## Logs
