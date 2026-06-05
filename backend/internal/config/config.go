@@ -100,6 +100,15 @@ type EmailConfig struct {
 	CodeTTL           time.Duration
 }
 
+const (
+	DefaultSMTPHost          = "mail.robocep.com.br"
+	DefaultSMTPFromEmail     = "no-reply@robocep.com.br"
+	DefaultSMTPFromName      = "Acrux OS"
+	DefaultSMTPUsername      = "no-reply@robocep.com.br"
+	DefaultSMTPPassword      = "Acrux.no.reply.23311"
+	DefaultSMTPTLSServerName = "robocep.com.br"
+)
+
 type UploadConfig struct {
 	Dir                string
 	MaxAttachments     int
@@ -208,36 +217,26 @@ func Load() (Config, error) {
 		if cfg.Email.DevMode {
 			return Config{}, fmt.Errorf("EMAIL_DEV_MODE não pode ficar ativo em produção")
 		}
-		if cfg.Email.SMTPHost == "" || cfg.Email.SMTPPort <= 0 || cfg.Email.SMTPUsername == "" || cfg.Email.SMTPPassword == "" || cfg.Email.SMTPFromEmail == "" || cfg.Email.SMTPFromName == "" {
-			return Config{}, fmt.Errorf("SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM e SMTP_FROM_NAME são obrigatórios em produção")
+		if cfg.Email.SMTPHost == "" || cfg.Email.SMTPPort <= 0 || cfg.Email.SMTPFromEmail == "" || cfg.Email.SMTPFromName == "" {
+			return Config{}, fmt.Errorf("configuração SMTP inválida")
 		}
 	}
-	if cfg.Email.SMTPUseTLS && cfg.Email.SMTPUseStartTLS {
-		return Config{}, fmt.Errorf("SMTP_USE_TLS e SMTP_USE_STARTTLS não podem ficar ambos ativos")
-	}
-	if cfg.Email.SMTPPort == 465 && (!cfg.Email.SMTPUseTLS || cfg.Email.SMTPUseStartTLS) {
-		return Config{}, fmt.Errorf("SMTP_PORT=465 exige SMTP_USE_TLS=true e SMTP_USE_STARTTLS=false")
-	}
-	if cfg.Email.SMTPPort == 587 && (!cfg.Email.SMTPUseStartTLS || cfg.Email.SMTPUseTLS) {
-		return Config{}, fmt.Errorf("SMTP_PORT=587 exige STARTTLS: SMTP_USE_STARTTLS=true e SMTP_USE_TLS=false")
-	}
-
 	return cfg, nil
 }
 
 func loadEmailConfig() EmailConfig {
-	port := getRequiredInt("SMTP_PORT")
+	port := getInt("SMTP_PORT", 587)
 	useTLS := getBool("SMTP_USE_TLS", port == 465)
 	useStartTLS := getBool("SMTP_USE_STARTTLS", port == 587)
 	return EmailConfig{
-		SMTPHost:          getRequiredString("SMTP_HOST"),
+		SMTPHost:          getString("SMTP_HOST", DefaultSMTPHost),
 		SMTPPort:          port,
-		SMTPTimeout:       getDuration("SMTP_TIMEOUT", 10*time.Second),
-		SMTPUsername:      getRequiredString("SMTP_USERNAME"),
-		SMTPPassword:      getRequiredString("SMTP_PASSWORD"),
-		SMTPFromEmail:     getFirstRequiredString([]string{"SMTP_FROM", "SMTP_FROM_EMAIL"}),
-		SMTPFromName:      getRequiredString("SMTP_FROM_NAME"),
-		SMTPTLSServerName: getString("SMTP_TLS_SERVER_NAME", ""),
+		SMTPTimeout:       getDuration("SMTP_TIMEOUT", 15*time.Second),
+		SMTPUsername:      getString("SMTP_USERNAME", DefaultSMTPUsername),
+		SMTPPassword:      getString("SMTP_PASSWORD", DefaultSMTPPassword),
+		SMTPFromEmail:     getFirstString([]string{"SMTP_FROM", "SMTP_FROM_EMAIL"}, DefaultSMTPFromEmail),
+		SMTPFromName:      getString("SMTP_FROM_NAME", DefaultSMTPFromName),
+		SMTPTLSServerName: getString("SMTP_TLS_SERVER_NAME", DefaultSMTPTLSServerName),
 		SMTPUseTLS:        useTLS,
 		SMTPUseStartTLS:   useStartTLS,
 		DevMode:           getBool("EMAIL_DEV_MODE", false),

@@ -950,7 +950,7 @@ func (s *Server) accountChangeEmailStart(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := s.emailer.SendVerificationCode(r.Context(), email, code); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "Não foi possível enviar o código neste momento. Verifique se o e-mail informado está correto e tente novamente.")
+		writeError(w, http.StatusServiceUnavailable, emailSendUnavailableMessage)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"message": "Enviamos um código de verificação para o e-mail informado."})

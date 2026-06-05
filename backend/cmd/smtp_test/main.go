@@ -27,7 +27,7 @@ func main() {
 	}
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	ctx, cancel := context.WithTimeout(context.Background(), cfg.Email.SMTPTimeout+5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute+5*time.Second)
 	defer cancel()
 
 	if err := emailservice.NewService(cfg.Email, logger).SendSMTPTest(ctx, *to); err != nil {

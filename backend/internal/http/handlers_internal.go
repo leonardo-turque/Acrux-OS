@@ -19,6 +19,10 @@ type internalEmailUpdateRequest struct {
 	Email string `json:"email"`
 }
 
+type internalEmailTestRequest struct {
+	To string `json:"to"`
+}
+
 type internalPasswordUpdateRequest struct {
 	Password             string `json:"password"`
 	PasswordConfirmation string `json:"password_confirmation"`
@@ -80,6 +84,37 @@ func (s *Server) internalFacialHealth(w http.ResponseWriter, r *http.Request) {
 		"ready":  ready,
 		"time":   time.Now().UTC(),
 	}, message)
+}
+
+func (s *Server) internalEmailTest(w http.ResponseWriter, r *http.Request) {
+	var req internalEmailTestRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "dados inválidos")
+		return
+	}
+	to, err := identity.NormalizeEmailAddress(req.To)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "destinatário inválido")
+		return
+	}
+	if err := s.emailer.SendSMTPTest(r.Context(), to); err != nil {
+		s.logger.Error("erro ao enviar teste SMTP", "error", err, "to", maskEmailForLog(to))
+		writeError(w, http.StatusServiceUnavailable, emailSendUnavailableMessage)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"message": "E-mail de teste enviado."})
+}
+
+func maskEmailForLog(value string) string {
+	value = strings.TrimSpace(value)
+	local, domain, ok := strings.Cut(value, "@")
+	if !ok || local == "" || domain == "" {
+		return "***"
+	}
+	if len(local) <= 2 {
+		return local[:1] + "***@" + domain
+	}
+	return local[:2] + "***@" + domain
 }
 
 func (s *Server) databaseHealthStatus(ctx context.Context) string {

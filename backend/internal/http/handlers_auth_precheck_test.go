@@ -167,8 +167,8 @@ func TestRegisterStartRemovesPendingRequestWhenEmailSendFails(t *testing.T) {
 	if resp.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503, got %d: %s", resp.Code, resp.Body.String())
 	}
-	if !strings.Contains(resp.Body.String(), "tente novamente") {
-		t.Fatalf("expected retry guidance, got %s", resp.Body.String())
+	if !strings.Contains(resp.Body.String(), emailSendUnavailableMessage) {
+		t.Fatalf("expected unavailable guidance, got %s", resp.Body.String())
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unexpected DB interactions: %v", err)

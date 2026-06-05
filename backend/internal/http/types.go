@@ -41,6 +41,7 @@ type internalErrorResponse struct {
 }
 
 const weakPasswordMessage = "A senha deve conter pelo menos 8 caracteres, uma letra maiúscula, uma letra minúscula, um número e um caractere especial."
+const emailSendUnavailableMessage = "Não foi possível enviar o código de verificação no momento. Tente novamente em alguns minutos."
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

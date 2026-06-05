@@ -194,6 +194,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/account/change-email/start", s.withAuth(s.accountChangeEmailStart))
 	mux.HandleFunc("POST /api/v1/account/change-email/verify", s.withAuth(s.accountChangeEmailVerify))
 	mux.HandleFunc("POST /api/v1/account/change-password", s.withAuth(s.accountChangePassword))
+	mux.HandleFunc("POST /api/v1/internal/email/test", s.withAdminAuth(s.internalEmailTest))
 	mux.HandleFunc("GET /api/internal/health", s.internalHealth)
 	mux.HandleFunc("GET /api/internal/health/backend", s.internalBackendHealth)
 	mux.HandleFunc("GET /api/internal/health/database", s.internalDatabaseHealth)

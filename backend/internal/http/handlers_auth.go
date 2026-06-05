@@ -213,7 +213,7 @@ func (s *Server) registerStart(w http.ResponseWriter, r *http.Request) {
 			s.logger.Error("erro ao limpar solicitação após falha de email", "error", cleanupErr, "registration_id", request.ID)
 		}
 		s.logger.Error("erro ao enviar código de email", "error", err, "registration_id", request.ID)
-		writeError(w, http.StatusServiceUnavailable, "Não foi possível enviar o código neste momento. Verifique se o e-mail informado está correto e tente novamente.")
+		writeError(w, http.StatusServiceUnavailable, emailSendUnavailableMessage)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
@@ -259,7 +259,7 @@ func (s *Server) resendEmailCode(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.sendRegistrationCode(r.Context(), request); err != nil {
 		s.logger.Error("erro ao reenviar código de email", "error", err, "registration_id", request.ID)
-		writeError(w, http.StatusServiceUnavailable, "Não foi possível enviar o código neste momento. Verifique se o e-mail informado está correto e tente novamente.")
+		writeError(w, http.StatusServiceUnavailable, emailSendUnavailableMessage)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"message": "Enviamos um novo código para o seu e-mail."})
@@ -535,7 +535,7 @@ func (s *Server) passwordForgot(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.emailer.SendPasswordResetCode(r.Context(), email, code); err != nil {
 		s.logger.Error("erro ao enviar código de recuperação", "error", err)
-		writeError(w, http.StatusServiceUnavailable, "Não foi possível enviar o código neste momento. Verifique se o e-mail informado está correto e tente novamente.")
+		writeError(w, http.StatusServiceUnavailable, emailSendUnavailableMessage)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"message": "se o email existir, um código será enviado"})
