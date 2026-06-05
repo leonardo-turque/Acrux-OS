@@ -4,11 +4,11 @@ services:
     container_name: acrux_os_postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-acrux_os}
-      POSTGRES_USER: ${POSTGRES_USER:-acrux}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-acrux_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     ports:
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:?POSTGRES_PORT is required}:5432"
     volumes:
       - acrux_os_postgres_data:/var/lib/postgresql/data
     healthcheck:

@@ -101,7 +101,7 @@ var envDefaults = []envDefault{
 	{key: "SMTP_FROM_EMAIL", value: "no-reply@robocep.com.br"},
 	{key: "SMTP_FROM_NAME", value: "Acrux OS"},
 	{key: "SMTP_USE_TLS", value: "true"},
-	{key: "EMAIL_DEV_MODE", value: "true"},
+	{key: "EMAIL_DEV_MODE", value: "false"},
 	{key: "EMAIL_CODE_TTL_MINUTES", value: "15"},
 }
 

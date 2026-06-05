@@ -949,7 +949,10 @@ func (s *Server) accountChangeEmailStart(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "não foi possível iniciar alteração de email")
 		return
 	}
-	_ = s.emailer.SendVerificationCode(r.Context(), email, code)
+	if err := s.emailer.SendVerificationCode(r.Context(), email, code); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "não foi possível enviar o código agora")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"message": "código enviado para o novo email"})
 }
 

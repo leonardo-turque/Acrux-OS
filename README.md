@@ -22,7 +22,7 @@ nano .env
 docker compose up -d
 ```
 
-O compose baixa imagens prontas do GHCR, gera secrets em volume persistente a partir do `.env` quando valores forem informados, usa valores aleatórios seguros quando ficarem vazios e sobe PostgreSQL automaticamente. O frontend fica público em `http://IP_DA_VPS`; PostgreSQL, backend e facial API permanecem internos.
+O compose baixa imagens prontas do GHCR, cria secrets persistentes a partir dos valores obrigatórios do `.env` e sobe PostgreSQL automaticamente. Se uma variável crítica estiver ausente, a stack falha antes de iniciar em vez de gerar credenciais silenciosamente. O frontend fica público em `http://IP_DA_VPS`; PostgreSQL, backend e facial API permanecem internos.
 
 Guias:
 
@@ -65,6 +65,15 @@ Reset completo dos dados locais do projeto, incluindo cache facial, uploads e se
 scripts/reset-acrux.sh --yes-i-know-this-deletes-acrux-data
 ```
 
+Reset completo do banco da stack Compose, secrets persistidos e uploads ligados a dados antigos:
+
+```bash
+./scripts/reset-acrux-db.sh
+./scripts/reset-acrux-db.sh --force
+```
+
+Esse script remove somente volumes reconhecidos do Acrux OS, não executa `volume prune` e mostra os volumes antes de apagar. Na próxima subida, `docker compose up -d --build` ou `podman compose up -d --build` recria secrets a partir do `.env`, recria o banco e deixa o backend aplicar o schema automático.
+
 O launcher prepara `.env`, encerra processos antigos nas portas `8080`, `5173` e `8090`, inicia PostgreSQL, sobe o `facial-service` com DeepFace em container Podman ou Docker, espera `/health` e `/ready`, inicia backend e frontend, e encerra tudo no `Ctrl+C`.
 
 Todos os meios locais de execução usam o `.env` da raiz como fonte padrão: o backend carrega esse arquivo mesmo quando roda a partir de `backend/`, o Vite usa o mesmo arquivo mesmo quando roda a partir de `frontend/`, e os alvos do `Makefile` criam `.env` a partir de `.env.example` quando ele ainda não existir.
@@ -78,14 +87,14 @@ Se encontrar um container local legado do projeto ocupando `5432`, o launcher pa
 - Login: `http://localhost:5173/login`
 - Login facial: `http://localhost:5173/login/face`
 
-Credenciais administrativas de desenvolvimento ficam no `.env`:
+Credenciais administrativas iniciais ficam no `.env`:
 
 ```env
 ADMIN_EMAIL=admin@robocep.com.br
-ADMIN_PASSWORD=admin123
+ADMIN_PASSWORD=change_me_strong_admin_password
 ```
 
-No primeiro início, essas credenciais criam o perfil administrativo persistente. Alterações posteriores feitas em **Meu perfil** passam a ser a fonte de verdade. Ao acessar o painel sem uma facial administrativa cadastrada, o sistema exibe **Configuração facial pendente**. O admin pode cadastrar imediatamente ou adiar somente naquele acesso; o aviso volta enquanto a facial continuar ausente.
+No primeiro início, essas credenciais criam o perfil administrativo persistente. Use uma senha forte real no `.env`; em produção o backend recusa senha administrativa padrão. Alterações posteriores feitas em **Meu perfil** passam a ser a fonte de verdade. Ao acessar o painel sem uma facial administrativa cadastrada, o sistema exibe **Configuração facial pendente**. O admin pode cadastrar imediatamente ou adiar somente naquele acesso; o aviso volta enquanto a facial continuar ausente.
 
 ## APIs internas e healthchecks
 
@@ -131,29 +140,25 @@ Essas regras são validadas no backend e refletidas na navegação do frontend.
 
 ## Email
 
-Desenvolvimento:
+Cadastros, recuperação de senha e emails internos usam SMTP real configurado no `.env`. Códigos de verificação são enviados por e-mail, não são retornados pela API e não são exibidos na interface.
 
-```env
-EMAIL_DEV_MODE=true
-```
-
-Nesse modo os códigos são registrados no log do backend e SMTP não é exigido.
-
-Cadastros, login e emails internos usam o domínio institucional fixo `@robocep.com.br`. O e-mail do responsável é a única exceção e aceita domínios externos válidos.
-
-Produção:
+Configuração obrigatória:
 
 ```env
 EMAIL_DEV_MODE=false
-SMTP_HOST=
+SMTP_HOST=smtp.example.com
 SMTP_PORT=587
-SMTP_USERNAME=
-SMTP_PASSWORD=
-SMTP_FROM_EMAIL=
+SMTP_USERNAME=change_me_smtp_username
+SMTP_PASSWORD=change_me_smtp_password
+SMTP_FROM_EMAIL=no-reply@example.com
 SMTP_FROM_NAME=Acrux OS
 SMTP_USE_TLS=true
 EMAIL_CODE_TTL_MINUTES=15
 ```
+
+Em produção, `EMAIL_DEV_MODE=true` bloqueia a inicialização. Se o SMTP estiver ausente ou falhar no envio, a API retorna erro claro e não cria uma experiência de código manual.
+
+Cadastros, login e emails internos usam o domínio institucional fixo `@robocep.com.br`. O e-mail do responsável é a única exceção e aceita domínios externos válidos.
 
 ## Validação
 

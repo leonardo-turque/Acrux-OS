@@ -47,9 +47,7 @@ Durante migrações locais, se um container legado do projeto estiver ocupando `
 
 ## Email
 
-Use `EMAIL_DEV_MODE=true` para desenvolvimento. Códigos de confirmação e recuperação aparecem nos logs do backend.
-
-Para produção, configure SMTP e use `EMAIL_DEV_MODE=false`; nesse modo códigos não são registrados no log.
+Configure `SMTP_*` no `.env` e use `EMAIL_DEV_MODE=false`. Códigos de confirmação e recuperação são enviados por e-mail, não aparecem na interface, não são retornados pela API e não devem ser buscados em logs.
 
 ## Câmera e DeepFace
 

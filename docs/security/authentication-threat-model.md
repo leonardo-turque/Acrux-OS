@@ -13,7 +13,7 @@
 
 Automatic facial identification can fail under poor lighting, similar faces, presentation attacks or low-quality camera input. The system rejects multiple faces and ambiguous nearest-neighbor results, but production should add liveness checks, audit review and future vector index monitoring.
 
-`EMAIL_DEV_MODE=true` exposes codes in logs and must not be used in production.
+Email verification and password recovery codes must be delivered through configured SMTP. Production refuses `EMAIL_DEV_MODE=true`, and operators should not rely on log-visible codes for user flows.
 
 ## Operational access controls
 

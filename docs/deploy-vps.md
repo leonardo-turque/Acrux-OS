@@ -29,7 +29,7 @@ cp .env.example .env
 nano .env
 ```
 
-Antes de subir a stack, ajuste no `.env` pelo menos `APP_ENV=production`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`, `FACIAL_API_SECRET`, `SESSION_SECURE_COOKIE`, `EMAIL_DEV_MODE` e as credenciais `SMTP_*` quando o envio de email real estiver habilitado.
+Antes de subir a stack, ajuste no `.env` pelo menos `APP_ENV=production`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`, `FACIAL_API_SECRET`, `SESSION_SECURE_COOKIE`, `EMAIL_DEV_MODE=false` e as credenciais `SMTP_*`.
 
 Suba a stack:
 
@@ -69,18 +69,9 @@ Arquivos gerados:
 - `admin_session_secret`
 - `facial_api_secret`
 
-Para ver a senha inicial do admin:
+O admin inicial usa `ADMIN_EMAIL` e `ADMIN_PASSWORD` do `.env`. Não há senha administrativa padrão para produção.
 
-```bash
-docker compose run --rm --entrypoint cat secrets-init /run/acrux-secrets/admin_password
-```
-
-Login admin padrão:
-
-- Email: `admin@robocep.com.br`
-- Senha: valor do arquivo `admin_password`
-
-Não apague o volume de secrets separadamente do volume do banco. Se os secrets forem regenerados com um banco antigo, o backend não conseguirá autenticar no PostgreSQL e chaves criptográficas antigas deixarão de bater.
+Para zerar banco, uploads ligados aos dados antigos e secrets persistidos da stack, use `./scripts/reset-acrux-db.sh`. O script remove banco e secrets juntos, evitando combinação de banco antigo com credenciais novas.
 
 ## Acesso
 
@@ -165,7 +156,7 @@ docker compose exec backend wget -qO- http://127.0.0.1:8080/api/v1/system/status
 
 ## Email e HTTPS
 
-Para cadastro e recuperação de senha em produção, configure `SMTP_*` no `.env` e use `EMAIL_DEV_MODE=false`. Sem SMTP real, mantenha `EMAIL_DEV_MODE=true` somente em desenvolvimento.
+Para cadastro e recuperação de senha, configure `SMTP_*` no `.env` e use `EMAIL_DEV_MODE=false`. Sem SMTP real, a API deve falhar de forma clara; o sistema não exibe nem retorna códigos de verificação.
 
 Para HTTPS, use Caddy, Nginx Proxy Manager, Traefik ou Certbot/Nginx na VPS apontando para o serviço `frontend`. Quando HTTPS estiver ativo, defina:
 

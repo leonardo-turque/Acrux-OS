@@ -46,10 +46,6 @@ func (s *Service) SendRegistrationApproved(ctx context.Context, to, fullName str
 }
 
 func (s *Service) SendRegistrationRejected(ctx context.Context, to, reason string) error {
-	if s.cfg.DevMode {
-		s.logger.Info("[email-dev] cadastro rejeitado", "email", to)
-		return nil
-	}
 	plain := "Sua solicitação de cadastro no Acrux OS foi rejeitada. Motivo: " + reason
 	return s.sendTemplate(ctx, to, "Atualização sobre seu cadastro", plain, cardHTML("Atualização sobre seu cadastro", plain))
 }
@@ -69,24 +65,12 @@ func (s *Service) SendAdjustmentReviewed(ctx context.Context, to string, approve
 }
 
 func (s *Service) sendCode(ctx context.Context, to, code, subject, bodyFormat string) error {
-	if s.cfg.DevMode {
-		kind := "verificação"
-		if strings.Contains(strings.ToLower(subject), "recuper") {
-			kind = "recuperação"
-		}
-		s.logger.Info(fmt.Sprintf("[email-dev] código de %s para %s: %s", kind, to, code))
-		return nil
-	}
 	plain := fmt.Sprintf(bodyFormat, code)
 	html := cardHTML(subject, fmt.Sprintf("Seu código é %s. Ele expira em alguns minutos.", code))
 	return s.sendTemplate(ctx, to, subject, plain, html)
 }
 
 func (s *Service) sendTemplate(ctx context.Context, to, subject, plain, html string) error {
-	if s.cfg.DevMode {
-		s.logger.Info("[email-dev] email operacional", "email", to, "subject", subject)
-		return nil
-	}
 	ctx, cancel := s.withTimeout(ctx)
 	defer cancel()
 	select {
