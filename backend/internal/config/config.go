@@ -86,16 +86,18 @@ type FaceConfig struct {
 }
 
 type EmailConfig struct {
-	SMTPHost      string
-	SMTPPort      int
-	SMTPTimeout   time.Duration
-	SMTPUsername  string
-	SMTPPassword  string
-	SMTPFromEmail string
-	SMTPFromName  string
-	SMTPUseTLS    bool
-	DevMode       bool
-	CodeTTL       time.Duration
+	SMTPHost          string
+	SMTPPort          int
+	SMTPTimeout       time.Duration
+	SMTPUsername      string
+	SMTPPassword      string
+	SMTPFromEmail     string
+	SMTPFromName      string
+	SMTPTLSServerName string
+	SMTPUseTLS        bool
+	SMTPUseStartTLS   bool
+	DevMode           bool
+	CodeTTL           time.Duration
 }
 
 type UploadConfig struct {
@@ -164,18 +166,7 @@ func Load() (Config, error) {
 			IdentificationMargin:    getFloat("FACIAL_IDENTIFICATION_MARGIN", 0.08),
 			RegisterTokenTTL:        getDuration("FACE_REGISTER_TOKEN_TTL", 15*time.Minute),
 		},
-		Email: EmailConfig{
-			SMTPHost:      getRequiredString("SMTP_HOST"),
-			SMTPPort:      getRequiredInt("SMTP_PORT"),
-			SMTPTimeout:   getDuration("SMTP_TIMEOUT", 10*time.Second),
-			SMTPUsername:  getRequiredString("SMTP_USERNAME"),
-			SMTPPassword:  getRequiredString("SMTP_PASSWORD"),
-			SMTPFromEmail: getFirstRequiredString([]string{"SMTP_FROM_EMAIL", "SMTP_FROM"}),
-			SMTPFromName:  getRequiredString("SMTP_FROM_NAME"),
-			SMTPUseTLS:    getBool("SMTP_USE_TLS", true),
-			DevMode:       getBool("EMAIL_DEV_MODE", false),
-			CodeTTL:       time.Duration(getInt("EMAIL_CODE_TTL_MINUTES", 15)) * time.Minute,
-		},
+		Email: loadEmailConfig(),
 		Upload: UploadConfig{
 			Dir:                getString("UPLOAD_DIR", "uploads"),
 			MaxAttachments:     getInt("UPLOAD_MAX_ATTACHMENTS", 10),
@@ -218,11 +209,40 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("EMAIL_DEV_MODE não pode ficar ativo em produção")
 		}
 		if cfg.Email.SMTPHost == "" || cfg.Email.SMTPPort <= 0 || cfg.Email.SMTPUsername == "" || cfg.Email.SMTPPassword == "" || cfg.Email.SMTPFromEmail == "" || cfg.Email.SMTPFromName == "" {
-			return Config{}, fmt.Errorf("SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM_EMAIL e SMTP_FROM_NAME são obrigatórios em produção")
+			return Config{}, fmt.Errorf("SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM e SMTP_FROM_NAME são obrigatórios em produção")
 		}
+	}
+	if cfg.Email.SMTPUseTLS && cfg.Email.SMTPUseStartTLS {
+		return Config{}, fmt.Errorf("SMTP_USE_TLS e SMTP_USE_STARTTLS não podem ficar ambos ativos")
+	}
+	if cfg.Email.SMTPPort == 465 && (!cfg.Email.SMTPUseTLS || cfg.Email.SMTPUseStartTLS) {
+		return Config{}, fmt.Errorf("SMTP_PORT=465 exige SMTP_USE_TLS=true e SMTP_USE_STARTTLS=false")
+	}
+	if cfg.Email.SMTPPort == 587 && (!cfg.Email.SMTPUseStartTLS || cfg.Email.SMTPUseTLS) {
+		return Config{}, fmt.Errorf("SMTP_PORT=587 exige STARTTLS: SMTP_USE_STARTTLS=true e SMTP_USE_TLS=false")
 	}
 
 	return cfg, nil
+}
+
+func loadEmailConfig() EmailConfig {
+	port := getRequiredInt("SMTP_PORT")
+	useTLS := getBool("SMTP_USE_TLS", port == 465)
+	useStartTLS := getBool("SMTP_USE_STARTTLS", port == 587)
+	return EmailConfig{
+		SMTPHost:          getRequiredString("SMTP_HOST"),
+		SMTPPort:          port,
+		SMTPTimeout:       getDuration("SMTP_TIMEOUT", 10*time.Second),
+		SMTPUsername:      getRequiredString("SMTP_USERNAME"),
+		SMTPPassword:      getRequiredString("SMTP_PASSWORD"),
+		SMTPFromEmail:     getFirstRequiredString([]string{"SMTP_FROM", "SMTP_FROM_EMAIL"}),
+		SMTPFromName:      getRequiredString("SMTP_FROM_NAME"),
+		SMTPTLSServerName: getString("SMTP_TLS_SERVER_NAME", ""),
+		SMTPUseTLS:        useTLS,
+		SMTPUseStartTLS:   useStartTLS,
+		DevMode:           getBool("EMAIL_DEV_MODE", false),
+		CodeTTL:           time.Duration(getInt("EMAIL_CODE_TTL_MINUTES", 15)) * time.Minute,
+	}
 }
 
 func loadLocalEnv() {

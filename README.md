@@ -146,13 +146,15 @@ Configuração obrigatória:
 
 ```env
 EMAIL_DEV_MODE=false
-SMTP_HOST=smtp.example.com
+SMTP_HOST=mail.robocep.com.br
 SMTP_PORT=587
-SMTP_USERNAME=change_me_smtp_username
-SMTP_PASSWORD=change_me_smtp_password
-SMTP_FROM_EMAIL=no-reply@example.com
+SMTP_USERNAME=no-reply@robocep.com.br
+SMTP_PASSWORD=change_me
+SMTP_FROM=no-reply@robocep.com.br
 SMTP_FROM_NAME=Acrux OS
-SMTP_USE_TLS=true
+SMTP_TLS_SERVER_NAME=robocep.com.br
+SMTP_USE_STARTTLS=true
+SMTP_USE_TLS=false
 EMAIL_CODE_TTL_MINUTES=15
 ```
 

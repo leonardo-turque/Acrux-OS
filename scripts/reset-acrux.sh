@@ -1,6 +1,19 @@
 #!/usr/bin/env sh
 set -eu
 
+cd "$(dirname "$0")/.."
+
+env_app_env="${APP_ENV:-}"
+if [ -z "$env_app_env" ] && [ -f .env ]; then
+  env_app_env="$(awk -F= '/^[[:space:]]*APP_ENV[[:space:]]*=/{print $2; exit}' .env | tr -d '[:space:]' || true)"
+fi
+
+if [ "$env_app_env" = "production" ]; then
+  echo "Reset bloqueado: APP_ENV=production." >&2
+  echo "Este script remove volumes e nao deve ser usado no deploy nem em producao." >&2
+  exit 1
+fi
+
 if [ "${1:-}" != "--yes-i-know-this-deletes-acrux-data" ]; then
   echo "Uso: scripts/reset-acrux.sh --yes-i-know-this-deletes-acrux-data"
   echo "Remove apenas containers e volumes locais nomeados do Acrux OS: banco, uploads, secrets e cache facial."

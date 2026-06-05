@@ -6,6 +6,8 @@
 
 # Environment
 .env
+.env.*
+!.env.example
 .env.local
 .env.*.local
 
@@ -47,3 +49,5 @@ coverage/
 *.pem
 *.key
 *.crt
+*_deploy_key
+*_deploy_key.pub

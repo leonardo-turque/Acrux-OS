@@ -11,6 +11,17 @@ fi
 
 cd "$(dirname "$0")/.."
 
+env_app_env="${APP_ENV:-}"
+if [ -z "$env_app_env" ] && [ -f .env ]; then
+  env_app_env="$(awk -F= '/^[[:space:]]*APP_ENV[[:space:]]*=/{print $2; exit}' .env | tr -d '[:space:]' || true)"
+fi
+
+if [ "$env_app_env" = "production" ]; then
+  echo "Reset bloqueado: APP_ENV=production." >&2
+  echo "Este script nao deve ser usado no deploy nem em producao." >&2
+  exit 1
+fi
+
 if command -v docker >/dev/null 2>&1; then
   ENGINE=docker
 elif command -v podman >/dev/null 2>&1; then
@@ -77,9 +88,10 @@ echo "Não será executado volume prune nem remoção genérica."
 echo ""
 
 if [ "$FORCE" != "true" ]; then
-  printf "Digite RESET ACRUX para confirmar: "
+  expected="RESET ACRUX"
+  printf "Digite %s para confirmar: " "$expected"
   read answer
-  if [ "$answer" != "RESET ACRUX" ]; then
+  if [ "$answer" != "$expected" ]; then
     echo "Reset cancelado."
     exit 0
   fi

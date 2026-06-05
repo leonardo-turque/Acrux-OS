@@ -1,5 +1,5 @@
 export type RegisterStartPayload = { full_name: string; birth_date: string; cpf: string; phone: string; email: string; password: string; password_confirmation: string; responsibleFullName: string; responsibleEmail: string; responsibleCPF: string; responsiblePhone: string };
-export type RegisterStartResponse = { registration_id: string; registration_token: string; status: string; expires_at: string };
+export type RegisterStartResponse = { registration_id: string; registration_token: string; status: string; expires_at: string; message?: string };
 export type RegisterFacePayload = { registration_token: string; image_base64: string };
 export type LoginPayload = { identifier: string; password: string };
 export type LoginResponse = { message?: string; user_type: "admin" | "user"; redirect_to: "/admin" | "/dashboard" };

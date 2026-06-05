@@ -37,9 +37,9 @@ export function SettingsPage() {
     event.preventDefault();
     try {
       await changeEmailVerify({ email: buildMemberEmail(email), code });
-      setMessage("Email alterado.");
+      setMessage("E-mail alterado.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Código inválido");
+      setError(err instanceof Error ? err.message : "Código inválido ou expirado. Confira o código recebido ou solicite um novo envio.");
     }
   }
 
@@ -60,7 +60,7 @@ export function SettingsPage() {
   async function onFace(imageBase64: string) {
     if (mode === "email") {
       await changeEmailStart({ email: buildMemberEmail(email), image_base64: imageBase64 });
-      setMessage("Código enviado para o novo email.");
+      setMessage("Enviamos um código de verificação para o e-mail informado.");
       setMode(null);
       return;
     }

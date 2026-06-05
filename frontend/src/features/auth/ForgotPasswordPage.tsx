@@ -30,14 +30,14 @@ export function ForgotPasswordPage() {
     try {
       if (!sent) {
         await forgotPassword(fullEmail);
-        setMsg("Enviamos um código de verificação para seu e-mail.");
+        setMsg("Enviamos um código de verificação para o e-mail informado.");
         setSent(true);
         return;
       }
       const r = await verifyPasswordCode(fullEmail, code);
       navigate(`/reset-password?email=${encodeURIComponent(fullEmail)}&token=${encodeURIComponent(r.reset_token)}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível validar o código agora. Verifique os dados e tente novamente.");
+      setError(err instanceof Error ? err.message : "Código inválido ou expirado. Confira o código recebido ou solicite um novo envio.");
     } finally {
       setLoading(false);
     }
@@ -55,9 +55,9 @@ export function ForgotPasswordPage() {
     setResending(true);
     try {
       await forgotPassword(buildMemberEmail(email));
-      setMsg("Um novo código foi enviado para seu e-mail.");
+      setMsg("Enviamos um novo código para o seu e-mail.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível enviar o código agora. Verifique os dados e tente novamente.");
+      setError(err instanceof Error ? err.message : "Não foi possível enviar o código neste momento. Verifique se o e-mail informado está correto e tente novamente.");
     } finally {
       setResending(false);
     }

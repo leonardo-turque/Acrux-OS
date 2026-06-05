@@ -950,10 +950,10 @@ func (s *Server) accountChangeEmailStart(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := s.emailer.SendVerificationCode(r.Context(), email, code); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "não foi possível enviar o código agora")
+		writeError(w, http.StatusServiceUnavailable, "Não foi possível enviar o código neste momento. Verifique se o e-mail informado está correto e tente novamente.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"message": "código enviado para o novo email"})
+	writeJSON(w, http.StatusOK, map[string]any{"message": "Enviamos um código de verificação para o e-mail informado."})
 }
 
 func (s *Server) accountChangeEmailVerify(w http.ResponseWriter, r *http.Request) {
@@ -973,7 +973,7 @@ func (s *Server) accountChangeEmailVerify(w http.ResponseWriter, r *http.Request
 			writeError(w, http.StatusConflict, "email já cadastrado")
 			return
 		}
-		writeError(w, http.StatusBadRequest, "código inválido ou expirado")
+		writeError(w, http.StatusBadRequest, "Código inválido ou expirado. Confira o código recebido ou solicite um novo envio.")
 		return
 	}
 	_ = s.ops.Audit(r.Context(), "user", claims.UserID, "account.email_changed", "user", claims.UserID, getClientIP(r), nil)

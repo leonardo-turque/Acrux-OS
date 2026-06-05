@@ -1,178 +1,200 @@
-# Deploy em VPS com Docker ou Podman Compose
+# Deploy automatico GitLab -> GitHub -> VPS
 
-Este guia sobe o Acrux OS completo em uma VPS usando `docker-compose.yml` e `.env`. O `.env` é o arquivo padrão de configuração para Docker, Podman e execução local.
+Este guia descreve a esteira de producao do Acrux OS:
 
-## Pré-requisitos
-
-- VPS Linux com acesso SSH.
-- Docker Engine com Docker Compose plugin recente ou Podman com um provedor Compose compatível.
-- Suporte a `depends_on.condition: service_completed_successfully`.
-- Porta `80/tcp` liberada no firewall.
-
-## Instalação inicial
-
-Crie uma pasta e copie o compose e o modelo de ambiente:
-
-```bash
-mkdir acrux-os
-cd acrux-os
-nano docker-compose.yml
-nano .env
+```text
+Git local/VS Code -> GitLab local -> Push Mirror GitHub -> GitHub Actions -> VPS /opt/acrux-os -> Docker/Podman Compose
 ```
 
-Cole o conteúdo do `docker-compose.yml` e do `.env.example` publicado no repositório. Alternativa, se o repositório estiver público:
+O GitLab local e o repositorio principal. O GitHub e o espelho usado para publicar imagens e disparar o deploy da branch `main`.
+
+## Regras de seguranca
+
+Nunca coloque tokens, senhas, chaves privadas ou o `.env` real em arquivos versionados. Use variaveis de ambiente locais, GitLab secrets e GitHub Actions Secrets.
+
+O deploy nunca deve executar:
+
+- `docker compose down -v`
+- `docker volume rm`
+- `docker system prune --volumes`
+- `podman volume rm`
+- `podman system prune --volumes`
+- `rm -rf` em uploads, dados ou `/var/lib/acrux-os`
+- `DROP DATABASE`, `DROP TABLE`, `TRUNCATE` ou reset automatico de banco
+- `scripts/reset-acrux-db.sh` ou `scripts/reset-acrux.sh` em producao
+
+## GitLab Push Mirror para GitHub
+
+Configure o mirror no GitLab local em `Settings -> Repository -> Mirroring repositories`.
+
+Opcao recomendada:
+
+1. Gere uma chave SSH exclusiva para o mirror.
+2. Cadastre a chave publica como deploy key com escrita no repositorio GitHub espelhado.
+3. Configure o Push Mirror no GitLab usando a URL SSH do GitHub.
+4. Marque o mirror para atualizar a branch `main`.
+5. Faca um commit simples no GitLab e confirme que ele chegou ao GitHub.
+
+Opcao alternativa: usar token GitHub no mirror do GitLab. Nesse caso, informe o token apenas no formulario/secret do GitLab. Nao salve token em arquivo do repositorio.
+
+## GitHub Actions Secrets
+
+Configure em `Settings -> Secrets and variables -> Actions`:
+
+```text
+VPS_HOST=144.91.116.147
+VPS_USER=root
+VPS_PORT=22
+APP_DIR=/opt/acrux-os
+VPS_SSH_KEY=<chave privada SSH exclusiva do deploy>
+```
+
+O workflow [`.github/workflows/deploy-vps.yml`](../.github/workflows/deploy-vps.yml) roda somente em push para `main`, conecta via SSH e executa `scripts/deploy-vps.sh`.
+
+## Chave SSH de deploy
+
+Gere uma chave exclusiva fora do repositorio:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/leonardo-turque/Acrux-OS/main/docker-compose.yml
-curl -fsSLO https://raw.githubusercontent.com/leonardo-turque/Acrux-OS/main/.env.example
+ssh-keygen -t ed25519 -C "github-actions-acrux-deploy" -f acrux_deploy_key
+```
+
+Na VPS, adicione a chave publica em `/root/.ssh/authorized_keys`. No GitHub, salve a chave privada como `VPS_SSH_KEY`.
+
+Teste:
+
+```bash
+ssh -i acrux_deploy_key root@144.91.116.147
+```
+
+Depois do teste, remova a chave privada local se ela nao precisar ficar na maquina. O `.gitignore` bloqueia `*_deploy_key` e `*_deploy_key.pub`.
+
+## Preparacao inicial da VPS
+
+Na VPS:
+
+```bash
+mkdir -p /opt/acrux-os
+git clone <URL_GITHUB_ACRUX_OS> /opt/acrux-os
+cd /opt/acrux-os
 cp .env.example .env
+chmod 600 .env
 nano .env
 ```
 
-Antes de subir a stack, ajuste no `.env` pelo menos `APP_ENV=production`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`, `FACIAL_API_SECRET`, `SESSION_SECURE_COOKIE`, `EMAIL_DEV_MODE=false` e as credenciais `SMTP_*`.
-
-Suba a stack:
+Se `/opt/acrux-os` ja existir, nao apague o diretorio. Verifique se ele e um repo Git valido:
 
 ```bash
-docker compose up -d
+cd /opt/acrux-os
+git status
 ```
 
-O Docker baixará as imagens prontas do GHCR:
-
-- `ghcr.io/leonardo-turque/acrux-os/acrux-os-backend:latest`
-- `ghcr.io/leonardo-turque/acrux-os/acrux-os-frontend:latest`
-- `ghcr.io/leonardo-turque/acrux-os/acrux-os-facial:latest`
-
-Se os pacotes GHCR estiverem privados, faça login antes:
+Antes de qualquer alteracao manual no `.env` real:
 
 ```bash
-docker login ghcr.io
-# ou
-podman login ghcr.io
+cp .env ".env.backup.$(date +%Y%m%d-%H%M%S)"
 ```
 
-Para subir com Podman, execute `podman compose up -d`. Se a instalação expuser somente o binário legado, use `podman-compose up -d`. Nos comandos operacionais abaixo, substitua `docker compose` pelo comando Podman disponível.
+Nunca sobrescreva o `.env` real com `.env.example` durante deploy.
 
-## Secrets automáticos
+## Deploy seguro
 
-O serviço `secrets-init` usa os valores definidos no `.env` quando eles estiverem preenchidos, gera secrets fortes quando ficarem vazios e salva tudo no volume nomeado `acrux_os_secrets`. Ele não imprime os valores nos logs e não sobrescreve arquivos existentes.
+O script [`scripts/deploy-vps.sh`](../scripts/deploy-vps.sh):
 
-Arquivos gerados:
+- entra em `APP_DIR`, por padrao `/opt/acrux-os`;
+- faz backup do `.env` real;
+- executa `git fetch origin main`;
+- reseta arquivos versionados para `origin/main`;
+- preserva `.env`, volumes e paths persistentes;
+- detecta Docker Compose, Podman Compose, `docker-compose` ou `podman-compose`;
+- valida `compose config --quiet`;
+- sobe com `compose up -d --build --remove-orphans`;
+- roda healthcheck do backend dentro do container e do frontend pela porta HTTP local;
+- mostra `compose ps` e logs uteis em caso de falha.
 
-- `postgres_user`
-- `postgres_password`
-- `postgres_db`
-- `jwt_secret`
-- `cpf_hash_pepper`
-- `biometric_encryption_key`
-- `admin_password`
-- `admin_session_secret`
-- `facial_api_secret`
-
-O admin inicial usa `ADMIN_EMAIL` e `ADMIN_PASSWORD` do `.env`. Não há senha administrativa padrão para produção.
-
-Para zerar banco, uploads ligados aos dados antigos e secrets persistidos da stack, use `./scripts/reset-acrux-db.sh`. O script remove banco e secrets juntos, evitando combinação de banco antigo com credenciais novas.
-
-## Acesso
-
-- Frontend: `http://IP_DA_VPS`
-- API via Nginx: `http://IP_DA_VPS/api/v1/...`
-- Health: `http://IP_DA_VPS/health`
-- Ready: `http://IP_DA_VPS/ready`
-
-Somente o frontend/Nginx publica porta. PostgreSQL, backend e facial API ficam na rede interna Docker.
-
-## Operação
-
-Ver containers:
+Por padrao o deploy usa `docker-compose.build.yml` quando ele existe, para construir a aplicacao a partir do codigo recebido na VPS. Para usar apenas imagens publicadas, execute com:
 
 ```bash
+DEPLOY_USE_BUILD_OVERLAY=false APP_DIR=/opt/acrux-os bash scripts/deploy-vps.sh
+```
+
+## Persistencia
+
+O `docker-compose.yml` usa volumes nomeados:
+
+```text
+acrux_os_postgres_data      -> dados do PostgreSQL
+acrux_os_uploads            -> uploads da aplicacao
+acrux_os_deepface_models    -> modelos/cache DeepFace
+acrux_os_secrets            -> arquivos de secrets internos da stack
+```
+
+O backend recebe uploads em `/var/lib/acrux-os/uploads` dentro do container, montado no volume `acrux_os_uploads`. O `git reset --hard origin/main` troca somente arquivos versionados do repo e nao remove esses volumes.
+
+## Migracoes
+
+Deploys em producao devem aplicar apenas migracoes seguras e idempotentes:
+
+```sql
+CREATE TABLE IF NOT EXISTS ...
+ALTER TABLE ... ADD COLUMN IF NOT EXISTS ...
+CREATE INDEX IF NOT EXISTS ...
+```
+
+Nao use `DROP`, `TRUNCATE`, recriacao de banco ou scripts de reset em producao. Os scripts destrutivos do repo bloqueiam `APP_ENV=production`.
+
+## Healthcheck
+
+Na VPS:
+
+```bash
+cd /opt/acrux-os
 docker compose ps
+docker compose exec -T backend wget -qO- http://127.0.0.1:8080/health
+curl -fsS http://127.0.0.1:${FRONTEND_HTTP_PORT:-80}/health
 ```
 
-Ver logs:
+Com Podman, substitua por `podman compose` ou `podman-compose`, conforme instalado.
+
+## Logs
 
 ```bash
-docker compose logs -f
+cd /opt/acrux-os
 docker compose logs -f backend
+docker compose logs -f frontend
 docker compose logs -f facial
 docker compose logs -f postgres
-docker compose logs -f frontend
 ```
 
-Parar sem apagar dados:
+## Rollback
+
+Rollback troca codigo, nao apaga dados:
 
 ```bash
-docker compose down
+cd /opt/acrux-os
+git log --oneline -10
+APP_DIR=/opt/acrux-os bash scripts/rollback-vps.sh <commit_anterior>
 ```
 
-Atualizar imagens em produção:
+Alternativa manual:
 
 ```bash
-docker compose pull
-docker compose up -d
+cd /opt/acrux-os
+cp .env ".env.backup.rollback.$(date +%Y%m%d-%H%M%S)"
+git fetch --all --tags
+git checkout <commit_anterior>
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build --remove-orphans
 ```
 
-Reset destrutivo completo:
+Se o rollback envolver schema de banco, confirme antes se o codigo anterior e compativel com as migracoes ja aplicadas. Nao resete banco para fazer rollback de codigo.
 
-```bash
-docker compose down -v
-```
+## Rotacao de chaves e tokens
 
-## Backup e restore do PostgreSQL
+Rotacione depois da configuracao inicial:
 
-Crie uma pasta local para backups:
+- token usado para configurar mirror GitLab -> GitHub, se houver;
+- chave SSH do Push Mirror, se ela foi gerada em maquina temporaria;
+- chave `VPS_SSH_KEY`, se a chave privada foi exposta fora do GitHub Secrets;
+- senhas do `.env` real se foram digitadas em terminal ou compartilhadas fora do cofre.
 
-```bash
-mkdir -p backups
-```
-
-Backup:
-
-```bash
-docker compose exec -T postgres sh -c 'pg_dump -U "$(cat /run/acrux-secrets/postgres_user)" -d "$(cat /run/acrux-secrets/postgres_db)"' > backups/acrux_os_$(date +%F_%H%M).sql
-```
-
-Restore em um banco limpo:
-
-```bash
-docker compose stop backend frontend
-docker compose exec -T postgres sh -c 'psql -U "$(cat /run/acrux-secrets/postgres_user)" -d "$(cat /run/acrux-secrets/postgres_db)"' < backups/ARQUIVO.sql
-docker compose up -d backend frontend
-```
-
-## Verificação de saúde
-
-```bash
-curl -fsS http://IP_DA_VPS/health
-curl -fsS http://IP_DA_VPS/ready
-docker compose exec postgres sh -c 'pg_isready -U "$(cat /run/acrux-secrets/postgres_user)" -d "$(cat /run/acrux-secrets/postgres_db)"'
-docker compose exec facial curl -fsS http://127.0.0.1:8090/health
-docker compose exec facial curl -i http://127.0.0.1:8090/ready
-docker compose exec backend wget -qO- http://127.0.0.1:8080/api/v1/system/status
-```
-
-`/ready` da facial API pode responder `503` enquanto o DeepFace baixa/carrega modelos no primeiro boot. O cache fica em `acrux_os_deepface_models`.
-
-## Email e HTTPS
-
-Para cadastro e recuperação de senha, configure `SMTP_*` no `.env` e use `EMAIL_DEV_MODE=false`. Sem SMTP real, a API deve falhar de forma clara; o sistema não exibe nem retorna códigos de verificação.
-
-Para HTTPS, use Caddy, Nginx Proxy Manager, Traefik ou Certbot/Nginx na VPS apontando para o serviço `frontend`. Quando HTTPS estiver ativo, defina:
-
-```env
-SESSION_SECURE_COOKIE=true
-```
-
-## Imagens versionadas
-
-O GitHub Actions publica:
-
-- `latest` em push no branch principal.
-- `v*` quando uma Git tag versionada for criada, por exemplo `v0.1.0`.
-
-Exemplos:
-
-- `ghcr.io/leonardo-turque/acrux-os/acrux-os-backend:v0.1.0`
-- `ghcr.io/leonardo-turque/acrux-os/acrux-os-frontend:v0.1.0`
-- `ghcr.io/leonardo-turque/acrux-os/acrux-os-facial:v0.1.0`
+Remova chaves antigas de `/root/.ssh/authorized_keys`, GitHub deploy keys, GitHub Secrets e GitLab mirror settings.

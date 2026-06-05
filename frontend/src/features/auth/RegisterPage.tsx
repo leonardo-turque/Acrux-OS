@@ -105,9 +105,9 @@ export function RegisterPage() {
       setRegistrationId(result.registration_id);
       setPhase("face");
       setFaceOpen(true);
-      setNotice("Enviamos um código de verificação para seu e-mail.");
+      setNotice(result.message ?? "Enviamos um código de verificação para o e-mail informado.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível concluir o cadastro. Verifique os dados e tente novamente.");
+      setError(err instanceof Error ? err.message : "Não foi possível enviar o código neste momento. Verifique se o e-mail informado está correto e tente novamente.");
     } finally {
       setLoading(false);
     }
@@ -127,7 +127,7 @@ export function RegisterPage() {
       await verifyRegistrationEmail({ registration_token: token, code });
       setPhase("done");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Código inválido ou expirado.");
+      setError(err instanceof Error ? err.message : "Código inválido ou expirado. Confira o código recebido ou solicite um novo envio.");
     } finally {
       setLoading(false);
     }
@@ -139,9 +139,9 @@ export function RegisterPage() {
     setNotice(null);
     try {
       await resendRegistrationEmail({ registration_token: token });
-      setNotice("Um novo código foi enviado para seu e-mail.");
+      setNotice("Enviamos um novo código para o seu e-mail.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível enviar o código agora. Verifique os dados e tente novamente.");
+      setError(err instanceof Error ? err.message : "Não foi possível enviar o código neste momento. Verifique se o e-mail informado está correto e tente novamente.");
     } finally {
       setResendingCode(false);
     }
@@ -216,7 +216,7 @@ export function RegisterPage() {
         ) : null}
         {phase === "email" ? (
           <form className="form-stack" onSubmit={verify}>
-            <p>Enviamos um código de verificação para {buildMemberEmail(form.email)}. Digite o código recebido para continuar.</p>
+            <p>Enviamos um código de verificação para o e-mail informado. Digite o código recebido para continuar.</p>
             <Input label="Código" value={code} onChange={(e) => setCode(e.target.value)} maxLength={6} required />
             <div className="action-row">
               <Button loading={loading}>Confirmar email</Button>
