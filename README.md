@@ -1,6 +1,6 @@
 # Acrux OS
 
-Sistema operacional interno da equipe de robótica Acrux, FTC #31737.
+Sistema operacional interno da equipe de robótica Acrux, FTC #23311.
 
 O Acrux OS cobre cadastro com aprovação administrativa, login por senha, login facial, permissões por perfil, áreas oficiais, calendário, ponto com reconhecimento facial, ajustes, relatórios e exportação CSV.
 
