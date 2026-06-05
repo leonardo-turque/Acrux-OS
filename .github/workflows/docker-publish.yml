@@ -3,9 +3,6 @@ name: Publish Docker Images
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
     tags:
       - "v*"
 
@@ -20,6 +17,7 @@ jobs:
   publish:
     name: Publish ${{ matrix.image }}
     runs-on: ubuntu-latest
+
     strategy:
       fail-fast: false
       matrix:
@@ -27,9 +25,11 @@ jobs:
           - image: acrux-os-backend
             context: ./backend
             dockerfile: ./backend/Dockerfile
+
           - image: acrux-os-frontend
             context: ./frontend
             dockerfile: ./frontend/Dockerfile
+
           - image: acrux-os-facial
             context: ./facial-service
             dockerfile: ./facial-service/Dockerfile
@@ -38,6 +38,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Prepare image namespace
+        shell: bash
         run: echo "IMAGE_NAMESPACE=${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 
       - uses: docker/setup-buildx-action@v3
@@ -54,12 +55,17 @@ jobs:
         run: |
           tags=()
           image="${REGISTRY}/${IMAGE_NAMESPACE}/${{ matrix.image }}"
-          if [[ "${GITHUB_REF_TYPE}" == "branch" ]]; then
-            tags+=("${image}:latest")
-          fi
+
           if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" == v* ]]; then
             tags+=("${image}:${GITHUB_REF_NAME}")
+            tags+=("${image}:latest")
           fi
+
+          if [[ "${#tags[@]}" -eq 0 ]]; then
+            echo "No tags generated. This workflow should run only on version tags or manually."
+            exit 1
+          fi
+
           {
             echo "tags<<EOF"
             printf "%s\n" "${tags[@]}"
