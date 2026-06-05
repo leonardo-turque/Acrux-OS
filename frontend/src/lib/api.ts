@@ -28,9 +28,19 @@ export type User = {
   hours_balance?: number;
   hours_missing?: number;
   requirement_status?: "ok" | "behind";
+  birth_date?: string;
+  email_confirmed?: boolean;
+  responsible_full_name?: string;
+  responsible_email?: string;
+  responsible_cpf?: string;
+  responsible_phone?: string;
 };
 export type SystemStatus = { backend: string; database: string; facial: { health: string; ready: boolean } };
+export type FacialStatus = { ok: boolean; service: "facial"; status: string; ready: boolean; message: string };
+export type FacialMe = { user_id: string; has_facial: boolean; face_status: "enrolled" | "missing" };
 export type AdminSessionResponse = { authenticated: boolean; admin: { email: string } };
+export type AdminProfile = { email: string; isAdmin: true; hasFacial: boolean };
+export type AdminFacialStatus = { userId: string; isAdmin: true; hasFacial: boolean; shouldPromptFacialSetup: boolean };
 export const areas = [
   ["programacao", "Programação"],
   ["projetos", "Projetos"],
@@ -51,6 +61,13 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     }
     return data.data as T;
   }
+  if (data && typeof data === "object" && "success" in data) {
+    if (!response.ok || data.success === false) {
+      const message = typeof data.error?.message === "string" ? data.error.message : "Falha na requisição";
+      throw new Error(message);
+    }
+    return data.data as T;
+  }
   if (!response.ok) throw new Error(data?.error ?? "Falha na requisição");
   return data as T;
 }
@@ -59,10 +76,16 @@ export function registerStart(payload: RegisterStartPayload) { return req<Regist
 export const registerPrecheck = registerStart;
 export function registerFace(payload: RegisterFacePayload) { return req<{ message: string; registration_id: string; status: string }>("/api/v1/auth/register/face", { method: "POST", body: JSON.stringify(payload) }); }
 export function verifyRegistrationEmail(payload: { registration_token: string; code: string }) { return req<{ message: string; registration_id: string; status: string }>("/api/v1/auth/register/email/verify", { method: "POST", body: JSON.stringify(payload) }); }
+export function resendRegistrationEmail(payload: { registration_token: string }) { return req<{ message: string }>("/api/v1/auth/email/send-code", { method: "POST", body: JSON.stringify(payload) }); }
 export function getRegistrationStatus(id: string) { return req<Registration>(`/api/v1/auth/register/status/${id}`); }
 export function login(payload: LoginPayload) { return req<LoginResponse>("/api/v1/auth/login", { method: "POST", body: JSON.stringify(payload) }); }
 export function faceLogin(payload: FaceLoginPayload) { return req<{ message: string }>("/api/v1/auth/login/face", { method: "POST", body: JSON.stringify(payload) }); }
 export function systemStatus() { return req<SystemStatus>("/api/v1/system/status"); }
+export function facialStatus() { return req<FacialStatus>("/api/v1/facial/status"); }
+export function facialMe() { return req<FacialMe>("/api/v1/facial/me"); }
+export function facialEnroll(imageBase64: string) { return req<{ has_facial: boolean; message: string }>("/api/v1/facial/enroll", { method: "POST", body: JSON.stringify({ image_base64: imageBase64 }) }); }
+export function facialVerify(imageBase64: string) { return req<{ verified: boolean; message: string }>("/api/v1/facial/verify", { method: "POST", body: JSON.stringify({ image_base64: imageBase64 }) }); }
+export function facialDeleteMe() { return req<{ has_facial: boolean; message: string }>("/api/v1/facial/me", { method: "DELETE" }); }
 export function logout() { return req<{ message: string }>("/api/v1/auth/logout", { method: "POST" }); }
 export function authSession() { return req<{ authenticated: boolean; user: User }>("/api/v1/auth/me"); }
 export function dashboardMe() { return req<User>("/api/v1/dashboard/me"); }
@@ -75,6 +98,15 @@ export function getRegistration(id: string) { return req<Registration>(`/api/v1/
 export function approveRegistration(id: string, area: string | { area_slug: string; is_manager: boolean }[]) { const payload = Array.isArray(area) ? { areas: area } : { area }; return req<{ message: string; user: User }>(`/api/v1/admin/registrations/${id}/approve`, { method: "POST", body: JSON.stringify(payload) }); }
 export function rejectRegistration(id: string, reason: string) { return req<{ message: string }>(`/api/v1/admin/registrations/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }) }); }
 export function listUsers() { return req<{ items: User[] }>("/api/v1/admin/users"); }
+export function internalAdminMe() { return req<AdminProfile>("/api/internal/me"); }
+export function getAdminFacialStatus() { return req<AdminFacialStatus>("/api/internal/me/facial-status"); }
+export function updateAdminEmail(email: string) { return req<{ email: string }>("/api/internal/me/email", { method: "PATCH", body: JSON.stringify({ email }) }); }
+export function updateAdminPassword(password: string, passwordConfirmation: string) { return req<Record<string, never>>("/api/internal/me/password", { method: "PATCH", body: JSON.stringify({ password, password_confirmation: passwordConfirmation }) }); }
+export function saveAdminFacial(imageBase64: string) { return req<{ hasFacial: boolean }>("/api/internal/me/facial", { method: "POST", body: JSON.stringify({ image_base64: imageBase64 }) }); }
+export function deleteAdminFacial() { return req<{ hasFacial: boolean }>("/api/internal/me/facial", { method: "DELETE" }); }
+export function internalListUsers() { return req<{ items: User[] }>("/api/internal/admin/users"); }
+export function updateUserEmailAsAdmin(id: string, email: string) { return req<{ id: string; email: string }>(`/api/internal/admin/users/${id}/email`, { method: "PATCH", body: JSON.stringify({ email }) }); }
+export function updateUserPasswordAsAdmin(id: string, password: string, passwordConfirmation: string) { return req<{ id: string }>(`/api/internal/admin/users/${id}/password`, { method: "PATCH", body: JSON.stringify({ password, password_confirmation: passwordConfirmation }) }); }
 export function forgotPassword(email: string) { return req<{ message: string }>("/api/v1/auth/password/forgot", { method: "POST", body: JSON.stringify({ email }) }); }
 export function verifyPasswordCode(email: string, code: string) { return req<{ reset_token: string }>("/api/v1/auth/password/verify-code", { method: "POST", body: JSON.stringify({ email, code }) }); }
 export function resetPassword(payload: { email: string; reset_token: string; password: string; password_confirmation: string }) { return req<{ message: string }>("/api/v1/auth/password/reset", { method: "POST", body: JSON.stringify(payload) }); }

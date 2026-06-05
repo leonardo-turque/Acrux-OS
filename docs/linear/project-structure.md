@@ -1,8 +1,8 @@
-# Linear — Sirius OS
+# Linear — Acrux OS
 
 Projeto ativo:
 
-- Nome: `Sirius OS`
+- Nome: `Acrux OS`
 - ID: `118631a7-05ee-4d9e-a9a2-058272626cae`
 - Time: `Zennitex`
 - Issue principal da refatoração: `ZEN-459`

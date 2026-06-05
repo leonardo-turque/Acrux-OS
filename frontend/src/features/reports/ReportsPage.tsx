@@ -51,7 +51,7 @@ export function ReportsPage() {
                 <XAxis dataKey="member" tick={{ fontSize: 12 }} />
                 <YAxis />
                 <Tooltip formatter={(value) => [`${Number(value).toFixed(1)}h`, "Horas"]} />
-                <Bar dataKey="hours" fill="#0f766e" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="hours" fill="#1d4ed8" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

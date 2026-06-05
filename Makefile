@@ -5,6 +5,13 @@ COMPOSE_FILE ?= infra/compose.yaml
 
 .PHONY: help db-up db-down db-logs db-ps backend-dev frontend-dev dev seed-identity test-backend clean up down backend frontend
 
+.env: .env.example
+	@if [ ! -f .env ]; then \
+		cp .env.example .env; \
+		chmod 600 .env; \
+		echo "Criado .env a partir de .env.example"; \
+	fi
+
 define compose_run
 @if [ "$(CONTAINER_RUNTIME)" = "podman" ]; then \
 	if podman compose version >/dev/null 2>&1; then \
@@ -41,7 +48,7 @@ help:
 	@echo "  CONTAINER_RUNTIME=podman make db-up"
 	@echo "  CONTAINER_RUNTIME=docker make db-up"
 
-db-up:
+db-up: .env
 	$(call compose_run,up -d postgres)
 
 db-down:
@@ -53,17 +60,17 @@ db-logs:
 db-ps:
 	$(call compose_run,ps)
 
-backend-dev:
+backend-dev: .env
 	cd backend && go run ./cmd/api
 
-frontend-dev:
+frontend-dev: .env
 	cd frontend && npm run dev
 
-dev:
+dev: .env
 	go run dev.go
 
 
-seed-identity:
+seed-identity: .env
 	cd backend && go run ./cmd/seed_identity -file seeds/member_identity_records.example.csv
 
 test-backend:

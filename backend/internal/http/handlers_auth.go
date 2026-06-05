@@ -6,38 +6,37 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/mail"
 	"sort"
 	"strings"
 	"time"
 
-	"sirius-os/backend/internal/auth"
-	emailservice "sirius-os/backend/internal/email"
-	"sirius-os/backend/internal/facial"
-	"sirius-os/backend/internal/facialclient"
-	"sirius-os/backend/internal/identity"
-	"sirius-os/backend/internal/sessions"
-	"sirius-os/backend/internal/users"
+	"acrux-os/backend/internal/auth"
+	emailservice "acrux-os/backend/internal/email"
+	"acrux-os/backend/internal/facial"
+	"acrux-os/backend/internal/facialclient"
+	"acrux-os/backend/internal/identity"
+	"acrux-os/backend/internal/sessions"
+	"acrux-os/backend/internal/users"
 
 	"github.com/google/uuid"
 )
 
 type registerPrecheckRequest struct {
-	FullName                       string `json:"full_name"`
-	BirthDate                      string `json:"birth_date"`
-	CPF                            string `json:"cpf"`
-	Phone                          string `json:"phone"`
-	Email                          string `json:"email"`
-	Password                       string `json:"password"`
-	PasswordConfirmation           string `json:"password_confirmation"`
-	ResponsibleFullName            string `json:"responsible_full_name"`
-	ResponsibleFullNameCamel       string `json:"responsibleFullName"`
-	ResponsibleEmail               string `json:"responsible_email"`
-	ResponsibleEmailCamel          string `json:"responsibleEmail"`
-	ResponsibleCPF                 string `json:"responsible_cpf"`
-	ResponsibleCPFCamel            string `json:"responsibleCPF"`
-	ResponsiblePhone               string `json:"responsible_phone"`
-	ResponsiblePhoneCamel          string `json:"responsiblePhone"`
+	FullName                 string `json:"full_name"`
+	BirthDate                string `json:"birth_date"`
+	CPF                      string `json:"cpf"`
+	Phone                    string `json:"phone"`
+	Email                    string `json:"email"`
+	Password                 string `json:"password"`
+	PasswordConfirmation     string `json:"password_confirmation"`
+	ResponsibleFullName      string `json:"responsible_full_name"`
+	ResponsibleFullNameCamel string `json:"responsibleFullName"`
+	ResponsibleEmail         string `json:"responsible_email"`
+	ResponsibleEmailCamel    string `json:"responsibleEmail"`
+	ResponsibleCPF           string `json:"responsible_cpf"`
+	ResponsibleCPFCamel      string `json:"responsibleCPF"`
+	ResponsiblePhone         string `json:"responsible_phone"`
+	ResponsiblePhoneCamel    string `json:"responsiblePhone"`
 }
 
 type registerFaceRequest struct {
@@ -129,7 +128,7 @@ func (s *Server) registerStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := auth.ValidatePasswordStrength(req.Password); err != nil {
-		writeError(w, http.StatusBadRequest, "senha não atende aos critérios mínimos")
+		writeWeakPasswordError(w)
 		return
 	}
 	if err := identity.ValidateCPF(req.CPF); err != nil {
@@ -208,8 +207,13 @@ func (s *Server) registerStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.sendRegistrationCode(r.Context(), request); err != nil {
-		s.logger.Error("erro ao enviar código de email", "error", err)
-		writeError(w, http.StatusInternalServerError, "não foi possível enviar o email de confirmação")
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if cleanupErr := s.users.DeleteRegistrationRequest(cleanupCtx, request.ID); cleanupErr != nil {
+			s.logger.Error("erro ao limpar solicitação após falha de email", "error", cleanupErr, "registration_id", request.ID)
+		}
+		s.logger.Error("erro ao enviar código de email", "error", err, "registration_id", request.ID)
+		writeError(w, http.StatusServiceUnavailable, "não foi possível enviar o código de confirmação; tente novamente")
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
@@ -232,6 +236,12 @@ func (s *Server) sendRegistrationCode(ctx context.Context, request users.Registr
 }
 
 func (s *Server) resendEmailCode(w http.ResponseWriter, r *http.Request) {
+	ip := getClientIP(r)
+	if ok, retry := s.limiter.Allow("register_email_resend:"+ip, time.Now()); !ok {
+		w.Header().Set("Retry-After", fmt.Sprintf("%.0f", retry.Seconds()))
+		writeError(w, http.StatusTooManyRequests, "muitas tentativas, aguarde")
+		return
+	}
 	var req registerEmailVerifyRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "dados inválidos")
@@ -247,10 +257,11 @@ func (s *Server) resendEmailCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.sendRegistrationCode(r.Context(), request); err != nil {
-		writeError(w, http.StatusInternalServerError, "não foi possível enviar código")
+		s.logger.Error("erro ao reenviar código de email", "error", err, "registration_id", request.ID)
+		writeError(w, http.StatusServiceUnavailable, "não foi possível enviar o código agora")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"message": "código enviado"})
+	writeJSON(w, http.StatusOK, map[string]any{"message": "um novo código foi enviado para o email informado"})
 }
 
 func (s *Server) registerFace(w http.ResponseWriter, r *http.Request) {
@@ -353,7 +364,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "muitas tentativas, aguarde")
 		return
 	}
-	if strings.EqualFold(identifier, s.cfg.Admin.Email) {
+	if strings.EqualFold(identifier, s.currentAdminEmail()) {
 		s.loginAdminWithCredentials(w, identifier, req.Password)
 		return
 	}
@@ -400,15 +411,19 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) loginAdminWithCredentials(w http.ResponseWriter, identifier, password string) {
 	email := strings.ToLower(strings.TrimSpace(identifier))
-	if email == "" || password == "" || s.adminPasswordHash == "" {
+	s.adminCredentialsMu.RLock()
+	adminEmail := s.adminEmail
+	adminPasswordHash := s.adminPasswordHash
+	s.adminCredentialsMu.RUnlock()
+	if email == "" || password == "" || adminPasswordHash == "" {
 		writeError(w, http.StatusUnauthorized, "credenciais inválidas")
 		return
 	}
-	if email != strings.ToLower(strings.TrimSpace(s.cfg.Admin.Email)) {
+	if email != adminEmail {
 		writeError(w, http.StatusUnauthorized, "credenciais inválidas")
 		return
 	}
-	match, err := auth.ComparePassword(s.adminPasswordHash, password, s.argon2Conf)
+	match, err := auth.ComparePassword(adminPasswordHash, password, s.argon2Conf)
 	if err != nil {
 		s.logger.Error("erro no login admin", "error", err)
 		writeError(w, http.StatusInternalServerError, "erro interno")
@@ -502,8 +517,8 @@ func (s *Server) passwordForgot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "dados inválidos")
 		return
 	}
-	email := strings.ToLower(strings.TrimSpace(req.Email))
-	if _, err := mail.ParseAddress(email); err != nil {
+	email, err := identity.NormalizeMemberEmail(req.Email)
+	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"message": "se o email existir, um código será enviado"})
 		return
 	}
@@ -512,8 +527,16 @@ func (s *Server) passwordForgot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "erro interno")
 		return
 	}
-	_ = s.users.CreatePasswordResetCode(r.Context(), email, auth.HashOpaqueToken(code), time.Now().Add(s.cfg.Email.CodeTTL))
-	_ = s.emailer.SendPasswordResetCode(r.Context(), email, code)
+	if err := s.users.CreatePasswordResetCode(r.Context(), email, auth.HashOpaqueToken(code), time.Now().Add(s.cfg.Email.CodeTTL)); err != nil {
+		s.logger.Error("erro ao criar código de recuperação", "error", err)
+		writeError(w, http.StatusInternalServerError, "não foi possível preparar o código de recuperação")
+		return
+	}
+	if err := s.emailer.SendPasswordResetCode(r.Context(), email, code); err != nil {
+		s.logger.Error("erro ao enviar código de recuperação", "error", err)
+		writeError(w, http.StatusServiceUnavailable, "não foi possível enviar o código agora")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"message": "se o email existir, um código será enviado"})
 }
 
@@ -523,7 +546,11 @@ func (s *Server) passwordVerifyCode(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "dados inválidos")
 		return
 	}
-	email := strings.ToLower(strings.TrimSpace(req.Email))
+	email, err := identity.NormalizeMemberEmail(req.Email)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "email do membro deve usar @"+identity.MemberEmailDomain)
+		return
+	}
 	resetToken, err := auth.NewOpaqueToken(32)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "erro interno")
@@ -547,7 +574,7 @@ func (s *Server) passwordReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := auth.ValidatePasswordStrength(req.Password); err != nil {
-		writeError(w, http.StatusBadRequest, "senha não atende aos critérios mínimos")
+		writeWeakPasswordError(w)
 		return
 	}
 	passwordHash, err := auth.HashPassword(req.Password, s.argon2Conf)
@@ -555,7 +582,11 @@ func (s *Server) passwordReset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "erro interno")
 		return
 	}
-	email := strings.ToLower(strings.TrimSpace(req.Email))
+	email, err := identity.NormalizeMemberEmail(req.Email)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "email do membro deve usar @"+identity.MemberEmailDomain)
+		return
+	}
 	if err := s.users.ResetPassword(r.Context(), email, auth.HashOpaqueToken(req.ResetToken), passwordHash); err != nil {
 		writeError(w, http.StatusBadRequest, "token inválido ou expirado")
 		return
@@ -636,13 +667,13 @@ func (s *Server) issueSession(w http.ResponseWriter, r *http.Request, userID str
 	if err != nil {
 		return err
 	}
-	http.SetCookie(w, &http.Cookie{Name: "sirius_access", Value: accessToken, Path: "/", HttpOnly: true, Secure: s.cfg.Auth.SessionSecureCookie, SameSite: http.SameSiteLaxMode, MaxAge: int(s.cfg.Auth.JWTAccessTTL.Seconds())})
+	http.SetCookie(w, &http.Cookie{Name: "acrux_access", Value: accessToken, Path: "/", HttpOnly: true, Secure: s.cfg.Auth.SessionSecureCookie, SameSite: http.SameSiteLaxMode, MaxAge: int(s.cfg.Auth.JWTAccessTTL.Seconds())})
 	http.SetCookie(w, &http.Cookie{Name: s.cfg.Auth.SessionCookieName, Value: sessionID + ":" + refreshToken, Path: "/", HttpOnly: true, Secure: s.cfg.Auth.SessionSecureCookie, SameSite: http.SameSiteStrictMode, MaxAge: int(s.cfg.Auth.JWTRefreshTTL.Seconds())})
 	return nil
 }
 
 func (s *Server) clearAuthCookies(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{Name: "sirius_access", Value: "", Path: "/", HttpOnly: true, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: "acrux_access", Value: "", Path: "/", HttpOnly: true, MaxAge: -1})
 	http.SetCookie(w, &http.Cookie{Name: s.cfg.Auth.SessionCookieName, Value: "", Path: "/", HttpOnly: true, MaxAge: -1})
 }
 

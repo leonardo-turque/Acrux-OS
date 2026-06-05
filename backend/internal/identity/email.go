@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const MemberEmailDomain = "siriusrobocep.com"
+const MemberEmailDomain = "robocep.com.br"
 
 var ErrInvalidEmail = errors.New("email inválido")
 

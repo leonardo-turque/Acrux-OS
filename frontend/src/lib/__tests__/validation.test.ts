@@ -1,13 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { cpfIsValid, formatCPF, normalizeCPF, passwordMeetsMinimum } from "../validation";
+import { buildMemberEmail, cpfIsValid, emailLocalPartError, formatCPF, memberEmailLocalPart, normalizeCPF, passwordMeetsMinimum, passwordRequirements } from "../validation";
 
 describe("passwordMeetsMinimum", () => {
   it("accepts strong password", () => {
-    expect(passwordMeetsMinimum("Sirius#2026")).toBe(true);
+    expect(passwordMeetsMinimum("Acrux#26")).toBe(true);
   });
 
   it("rejects weak password", () => {
     expect(passwordMeetsMinimum("abc")).toBe(false);
+  });
+
+  it("tracks each password requirement", () => {
+    const requirements = passwordRequirements("acrux2026");
+    expect(requirements.find((item) => item.id === "upper")?.met).toBe(false);
+    expect(requirements.find((item) => item.id === "special")?.met).toBe(false);
+  });
+});
+
+describe("member email helpers", () => {
+  it("builds robocep institutional email from local part", () => {
+    expect(buildMemberEmail("Leonardo.Turque")).toBe("leonardo.turque@robocep.com.br");
+  });
+
+  it("rejects domains in institutional local part", () => {
+    expect(emailLocalPartError("leonardo@gmail.com")).toContain("sem @");
+  });
+
+  it("extracts local part from institutional email", () => {
+    expect(memberEmailLocalPart("leonardo.turque@robocep.com.br")).toBe("leonardo.turque");
   });
 });
 

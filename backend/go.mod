@@ -1,4 +1,4 @@
-module sirius-os/backend
+module acrux-os/backend
 
 go 1.22
 

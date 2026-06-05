@@ -1,6 +1,6 @@
 # Calendário, presença e ponto facial
 
-O Sirius OS cria e atualiza o schema automaticamente na inicialização do backend. Não há pasta `backend/migrations` nem comando manual de migração.
+O Acrux OS cria e atualiza o schema automaticamente na inicialização do backend. Não há pasta `backend/migrations` nem comando manual de migração.
 
 ## Áreas e gestores
 

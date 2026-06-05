@@ -29,12 +29,79 @@ type errorResponse struct {
 	Error apiErrorPayload `json:"error"`
 }
 
+type internalSuccessResponse struct {
+	Success bool   `json:"success"`
+	Data    any    `json:"data"`
+	Message string `json:"message,omitempty"`
+}
+
+type internalErrorResponse struct {
+	Success bool            `json:"success"`
+	Error   apiErrorPayload `json:"error"`
+}
+
+const weakPasswordMessage = "A senha deve conter pelo menos 8 caracteres, uma letra maiúscula, uma letra minúscula, um número e um caractere especial."
+
 func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(successResponse{
 		OK:   true,
 		Data: payload,
+	})
+}
+
+func writeInternalJSON(w http.ResponseWriter, status int, payload any, message string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(internalSuccessResponse{
+		Success: true,
+		Data:    payload,
+		Message: message,
+	})
+}
+
+func writeInternalError(w http.ResponseWriter, status int, code, msg string) {
+	if msg == "" {
+		msg = "Não foi possível processar a solicitação."
+	}
+	if code == "" {
+		code = "INTERNAL_ERROR"
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(internalErrorResponse{
+		Success: false,
+		Error: apiErrorPayload{
+			Code:    code,
+			Message: msg,
+		},
+	})
+}
+
+func writeWeakPasswordError(w http.ResponseWriter) {
+	writeErrorWithCode(w, http.StatusBadRequest, "WEAK_PASSWORD", weakPasswordMessage)
+}
+
+func writeInternalWeakPasswordError(w http.ResponseWriter) {
+	writeInternalError(w, http.StatusBadRequest, "WEAK_PASSWORD", weakPasswordMessage)
+}
+
+func writeErrorWithCode(w http.ResponseWriter, status int, code, msg string) {
+	if msg == "" {
+		msg = "não foi possível processar a solicitação"
+	}
+	if code == "" {
+		code = defaultErrorCode(status)
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(errorResponse{
+		OK: false,
+		Error: apiErrorPayload{
+			Code:    code,
+			Message: msg,
+		},
 	})
 }
 

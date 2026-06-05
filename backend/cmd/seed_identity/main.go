@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"sirius-os/backend/internal/config"
-	"sirius-os/backend/internal/database"
-	"sirius-os/backend/internal/identity"
+	"acrux-os/backend/internal/config"
+	"acrux-os/backend/internal/database"
+	"acrux-os/backend/internal/identity"
 )
 
 func main() {

@@ -7,17 +7,17 @@ func TestNormalizeMemberEmailBuildsDomainFromLocalPart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got != "leonardo.turque@siriusrobocep.com" {
+	if got != "leonardo.turque@robocep.com.br" {
 		t.Fatalf("unexpected email: %s", got)
 	}
 }
 
-func TestNormalizeMemberEmailAcceptsOnlySiriusDomain(t *testing.T) {
-	got, err := NormalizeMemberEmail("leonardo@siriusrobocep.com")
+func TestNormalizeMemberEmailAcceptsOnlyMemberDomain(t *testing.T) {
+	got, err := NormalizeMemberEmail("leonardo@robocep.com.br")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got != "leonardo@siriusrobocep.com" {
+	if got != "leonardo@robocep.com.br" {
 		t.Fatalf("unexpected email: %s", got)
 	}
 

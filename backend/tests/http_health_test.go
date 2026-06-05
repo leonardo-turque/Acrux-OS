@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"sirius-os/backend/internal/config"
-	httpserver "sirius-os/backend/internal/http"
+	"acrux-os/backend/internal/config"
+	httpserver "acrux-os/backend/internal/http"
 )
 
 func TestHealthEndpoint(t *testing.T) {
@@ -25,12 +25,12 @@ func TestHealthEndpoint(t *testing.T) {
 		},
 		Rate: config.RateLimitConfig{Requests: 5},
 		Face: config.FaceConfig{
-			APIURL:           "http://127.0.0.1:8090",
-			APISecret:        "test-secret",
-			Model:            "ArcFace",
-			DetectorBackend:  "retinaface",
-			DistanceMetric:   "cosine",
-			VerifyThreshold:  0.68,
+			APIURL:          "http://127.0.0.1:8090",
+			APISecret:       "test-secret",
+			Model:           "ArcFace",
+			DetectorBackend: "retinaface",
+			DistanceMetric:  "cosine",
+			VerifyThreshold: 0.68,
 		},
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))

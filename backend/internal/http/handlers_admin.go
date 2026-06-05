@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"sirius-os/backend/internal/auth"
-	"sirius-os/backend/internal/identity"
-	"sirius-os/backend/internal/users"
+	"acrux-os/backend/internal/auth"
+	"acrux-os/backend/internal/identity"
+	"acrux-os/backend/internal/users"
 )
 
 const (
-	adminSessionCookieName = "sirius_admin"
+	adminSessionCookieName = "acrux_admin"
 	adminSessionTTL        = 12 * time.Hour
 )
 
@@ -64,12 +64,15 @@ func (s *Server) adminLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) adminMe(w http.ResponseWriter, r *http.Request) {
-	claims, ok := adminClaimsFromContext(r.Context())
+	_, ok := adminClaimsFromContext(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "autenticação admin inválida")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "admin": map[string]any{"email": claims.UserID}})
+	s.adminCredentialsMu.RLock()
+	email := s.adminEmail
+	s.adminCredentialsMu.RUnlock()
+	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "admin": map[string]any{"email": email}})
 }
 
 func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
@@ -137,7 +140,7 @@ func (s *Server) adminApproveRegistration(w http.ResponseWriter, r *http.Request
 		return
 	}
 	_ = s.emailer.SendRegistrationApproved(r.Context(), user.Email, user.FullName)
-	_ = s.ops.Audit(r.Context(), "admin", s.cfg.Admin.Email, "registration.approved", "registration_request", r.PathValue("id"), getClientIP(r), map[string]any{"user_id": user.ID})
+	_ = s.ops.Audit(r.Context(), "admin", s.currentAdminEmail(), "registration.approved", "registration_request", r.PathValue("id"), getClientIP(r), map[string]any{"user_id": user.ID})
 	writeJSON(w, http.StatusOK, map[string]any{"message": "cadastro aprovado", "user": s.serializeAdminUser(r.Context(), user)})
 }
 
@@ -366,7 +369,7 @@ func (s *Server) issueAdminSession(w http.ResponseWriter, email string) error {
 	}
 	now := time.Now()
 	expiresAt := now.Add(adminSessionTTL)
-	token, err := auth.NewSignedToken(s.cfg.Admin.SessionSecret, auth.Claims{SessionID: sessionID, UserID: email, Issuer: "sirius-os-admin", Exp: expiresAt.Unix(), Iat: now.Unix()})
+	token, err := auth.NewSignedToken(s.cfg.Admin.SessionSecret, auth.Claims{SessionID: sessionID, UserID: email, Issuer: "acrux-os-admin", Exp: expiresAt.Unix(), Iat: now.Unix()})
 	if err != nil {
 		return err
 	}

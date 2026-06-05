@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"sirius-os/backend/internal/config"
+	"acrux-os/backend/internal/config"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )

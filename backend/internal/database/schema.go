@@ -49,6 +49,8 @@ func EnsureSchema(ctx context.Context, db *sql.DB) error {
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_until TIMESTAMPTZ`,
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled_at TIMESTAMPTZ`,
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`,
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS face_enrolled BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
 		`UPDATE users SET area='gestao' WHERE area='gestores'`,
 		`UPDATE users SET area='social_media' WHERE area='social_midia'`,
 		`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_status_check`,
@@ -220,6 +222,18 @@ func EnsureSchema(ctx context.Context, db *sql.DB) error {
 		)`,
 		`ALTER TABLE admin_sessions ADD COLUMN IF NOT EXISTS token_hash TEXT`,
 		`ALTER TABLE admin_sessions ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ`,
+		`CREATE TABLE IF NOT EXISTS admin_profiles (
+			singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton = TRUE),
+			email TEXT NOT NULL,
+			password_hash TEXT NOT NULL,
+			face_enrolled BOOLEAN NOT NULL DEFAULT FALSE,
+			face_model TEXT,
+			face_detector_backend TEXT,
+			face_distance_metric TEXT,
+			face_embedding BYTEA,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
 		`CREATE TABLE IF NOT EXISTS audit_logs (
 			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 			actor_user_id UUID,

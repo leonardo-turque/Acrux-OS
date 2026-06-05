@@ -10,12 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"sirius-os/backend/internal/auth"
-	emailservice "sirius-os/backend/internal/email"
-	"sirius-os/backend/internal/facialclient"
-	"sirius-os/backend/internal/identity"
-	"sirius-os/backend/internal/operations"
-	"sirius-os/backend/internal/users"
+	"acrux-os/backend/internal/auth"
+	emailservice "acrux-os/backend/internal/email"
+	"acrux-os/backend/internal/facialclient"
+	"acrux-os/backend/internal/identity"
+	"acrux-os/backend/internal/operations"
+	"acrux-os/backend/internal/users"
 )
 
 const adminDBActorID = "00000000-0000-0000-0000-000000000000"
@@ -77,9 +77,9 @@ type adjustmentRequest struct {
 	Reason              string `json:"reason"`
 }
 type adjustmentReviewRequest struct {
-	Note             string `json:"note"`
-	ReviewNote       string `json:"reviewNote"`
-	ReviewNoteSnake  string `json:"review_note"`
+	Note            string `json:"note"`
+	ReviewNote      string `json:"reviewNote"`
+	ReviewNoteSnake string `json:"review_note"`
 }
 type blockUserRequest struct {
 	Reason string `json:"reason"`
@@ -413,7 +413,7 @@ func (s *Server) managerUpdateEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	item, err := s.ops.UpdateEvent(r.Context(), p.ID, p.Admin, r.PathValue("id"), operations.EventInput{
 		Title: strings.TrimSpace(req.Title), Description: req.Description,
-		AreaID: firstText(req.AreaID, req.AreaIDCamel),
+		AreaID:     firstText(req.AreaID, req.AreaIDCamel),
 		TargetType: firstText(req.TargetType, req.TargetTypeCamel), TargetUserID: firstText(req.TargetUserID, req.TargetUserCamel),
 		StartsAt: startsAt, EndsAt: endsAt, Location: req.Location, MeetingURL: firstText(req.MeetingURL, req.MeetingURLCamel),
 	})
@@ -450,7 +450,7 @@ func (s *Server) managerEventAttendanceCSV(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="comparecimento-evento-sirius-os.csv"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="comparecimento-evento-acrux-os.csv"`)
 	writer := csv.NewWriter(w)
 	_ = writer.Write([]string{"Evento", "Área", "Início", "Fim", "Participante", "Email", "Status", "Fonte", "Entrada", "Saída", "Observação"})
 	endsAt := ""
@@ -825,7 +825,7 @@ func (s *Server) reportsExportCSV(w http.ResponseWriter, r *http.Request) {
 		"to":      q.Get("to"),
 	})
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="relatorio-presenca-sirius-os.csv"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="relatorio-presenca-acrux-os.csv"`)
 	writer := csv.NewWriter(w)
 	_ = writer.Write([]string{"Membro", "Email", "Área", "Início", "Fim", "Status", "Horas", "Relatório"})
 	for _, row := range rows {
@@ -989,7 +989,7 @@ func (s *Server) accountChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := auth.ValidatePasswordStrength(req.Password); err != nil {
-		writeError(w, http.StatusBadRequest, "senha não atende aos critérios mínimos")
+		writeWeakPasswordError(w)
 		return
 	}
 	if err := s.verifyOwnFace(r, claims.UserID, req.ImageBase64); err != nil {

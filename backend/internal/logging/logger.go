@@ -11,5 +11,5 @@ func New(env string) *slog.Logger {
 		level = slog.LevelDebug
 	}
 	handler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})
-	return slog.New(handler)
+	return slog.New(handler).With("service", "backend")
 }

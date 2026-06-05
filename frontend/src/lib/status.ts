@@ -13,6 +13,11 @@ export const statusLabels: Record<string, string> = {
   adjustment_pending: "Ajuste pendente",
   adjusted: "Ajustado",
   pending: "Pendente",
+  ok: "Operacional",
+  configured: "Configurado",
+  error: "Indisponível",
+  ready: "Pronto",
+  warming_up: "Iniciando",
 };
 
 export const roleLabels: Record<string, string> = {
@@ -37,17 +42,22 @@ export function statusTone(status?: string | null): "neutral" | "success" | "war
     case "active":
     case "completed":
     case "adjusted":
+    case "ok":
+    case "configured":
+    case "ready":
       return "success";
     case "pending":
     case "pending_email_verification":
     case "pending_admin_approval":
     case "open":
     case "adjustment_pending":
+    case "warming_up":
       return "warning";
     case "rejected":
     case "blocked":
     case "disabled":
     case "cancelled":
+    case "error":
       return "danger";
     default:
       return "neutral";

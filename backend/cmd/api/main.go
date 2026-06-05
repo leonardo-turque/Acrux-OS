@@ -7,10 +7,10 @@ import (
 	"os/signal"
 	"syscall"
 
-	"sirius-os/backend/internal/config"
-	"sirius-os/backend/internal/database"
-	httpserver "sirius-os/backend/internal/http"
-	"sirius-os/backend/internal/logging"
+	"acrux-os/backend/internal/config"
+	"acrux-os/backend/internal/database"
+	httpserver "acrux-os/backend/internal/http"
+	"acrux-os/backend/internal/logging"
 )
 
 func main() {
@@ -39,6 +39,10 @@ func main() {
 	logger.Info("schema automático pronto")
 
 	srv := httpserver.NewServer(cfg, logger, db)
+	if err := srv.InitializeAdminProfile(ctx); err != nil {
+		logger.Error("erro ao preparar perfil administrativo", "error", err)
+		os.Exit(1)
+	}
 	if err := srv.Start(ctx); err != nil {
 		logger.Error("erro no servidor", "error", err)
 		os.Exit(1)

@@ -9,7 +9,7 @@ import (
 func TestAuthLoginAcceptsAdminCredentials(t *testing.T) {
 	srv, mock, cleanup := newAdminTestServer(t)
 	defer cleanup()
-	resp := performJSONRequest(t, srv.Handler(), http.MethodPost, "/api/v1/auth/login", loginRequest{Identifier: "admin@sirius.local", Password: "admin123"}, nil)
+	resp := performJSONRequest(t, srv.Handler(), http.MethodPost, "/api/v1/auth/login", loginRequest{Identifier: "admin@robocep.com.br", Password: "admin123"}, nil)
 	if resp.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.Code)
 	}
@@ -34,7 +34,7 @@ func TestAuthLoginAcceptsAdminCredentials(t *testing.T) {
 func TestAuthLoginRejectsWrongAdminPassword(t *testing.T) {
 	srv, mock, cleanup := newAdminTestServer(t)
 	defer cleanup()
-	resp := performJSONRequest(t, srv.Handler(), http.MethodPost, "/api/v1/auth/login", loginRequest{Identifier: "admin@sirius.local", Password: "wrong"}, nil)
+	resp := performJSONRequest(t, srv.Handler(), http.MethodPost, "/api/v1/auth/login", loginRequest{Identifier: "admin@robocep.com.br", Password: "wrong"}, nil)
 	if resp.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401, got %d", resp.Code)
 	}

@@ -1,11 +1,14 @@
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
+  MouseEvent,
   ReactNode,
   SelectHTMLAttributes,
   TextareaHTMLAttributes,
 } from "react";
-import { forwardRef } from "react";
+import { forwardRef, useEffect, useId, useRef, useState } from "react";
+import { CheckCircle2, Circle, Eye, EyeOff, X } from "lucide-react";
+import { MEMBER_EMAIL_DOMAIN, passwordRequirements } from "../../lib/validation";
 
 type Tone = "neutral" | "success" | "warning" | "danger" | "info";
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "outline";
@@ -41,19 +44,134 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   required,
   ...props
 }, ref) {
-  const field = <input {...props} ref={ref} required={required} className={cx("ui-input", error && "is-invalid", props.className)} />;
+  const generatedId = useId();
+  const inputId = props.id ?? generatedId;
+  const hintId = hint ? `${inputId}-hint` : undefined;
+  const errorId = error ? `${inputId}-error` : undefined;
+  const describedBy = [props["aria-describedby"], hintId, errorId].filter(Boolean).join(" ") || undefined;
+  const field = (
+    <input
+      {...props}
+      id={inputId}
+      ref={ref}
+      required={required}
+      aria-invalid={error ? true : props["aria-invalid"]}
+      aria-describedby={describedBy}
+      className={cx("ui-input", error && "is-invalid", props.className)}
+    />
+  );
   if (!label) return field;
   return (
-    <label className="field">
+    <label className="field" htmlFor={inputId}>
       <span>
         {label} {required ? <strong aria-label="obrigatório">*</strong> : null}
       </span>
       {field}
-      {hint ? <small>{hint}</small> : null}
-      {error ? <small className="field-error">{error}</small> : null}
+      {hint ? <small id={hintId}>{hint}</small> : null}
+      {error ? <small id={errorId} className="field-error">{error}</small> : null}
     </label>
   );
 });
+
+export const InstitutionalEmailInput = forwardRef<HTMLInputElement, Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { label?: string; hint?: string; error?: string }>(function InstitutionalEmailInput({
+  label = "Email institucional",
+  hint,
+  error,
+  required,
+  ...props
+}, ref) {
+  const generatedId = useId();
+  const inputId = props.id ?? generatedId;
+  const hintId = hint ? `${inputId}-hint` : undefined;
+  const errorId = error ? `${inputId}-error` : undefined;
+  const describedBy = [props["aria-describedby"], hintId, errorId].filter(Boolean).join(" ") || undefined;
+  return (
+    <label className="field institutional-email-field" htmlFor={inputId}>
+      <span>
+        {label} {required ? <strong aria-label="obrigatório">*</strong> : null}
+      </span>
+      <div className={cx("institutional-email-control", error && "is-invalid")}>
+        <input
+          {...props}
+          id={inputId}
+          ref={ref}
+          type="text"
+          required={required}
+          aria-invalid={error ? true : props["aria-invalid"]}
+          aria-describedby={describedBy}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          className={cx("ui-input", props.className)}
+        />
+        <span aria-hidden="true">@{MEMBER_EMAIL_DOMAIN}</span>
+      </div>
+      {hint ? <small id={hintId}>{hint}</small> : null}
+      {error ? <small id={errorId} className="field-error">{error}</small> : null}
+    </label>
+  );
+});
+
+export const PasswordInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { label?: string; hint?: string; error?: string }>(function PasswordInput({
+  label = "Senha",
+  hint,
+  error,
+  required,
+  ...props
+}, ref) {
+  const [visible, setVisible] = useState(false);
+  const generatedId = useId();
+  const inputId = props.id ?? generatedId;
+  const hintId = hint ? `${inputId}-hint` : undefined;
+  const errorId = error ? `${inputId}-error` : undefined;
+  const describedBy = [props["aria-describedby"], hintId, errorId].filter(Boolean).join(" ") || undefined;
+
+  return (
+    <label className="field password-field" htmlFor={inputId}>
+      <span>
+        {label} {required ? <strong aria-label="obrigatório">*</strong> : null}
+      </span>
+      <div className={cx("password-control", error && "is-invalid")}>
+        <input
+          {...props}
+          id={inputId}
+          ref={ref}
+          type={visible ? "text" : "password"}
+          required={required}
+          aria-invalid={error ? true : props["aria-invalid"]}
+          aria-describedby={describedBy}
+          className={cx("ui-input", props.className)}
+        />
+        <button
+          type="button"
+          aria-label={visible ? "Ocultar senha" : "Mostrar senha"}
+          onClick={() => setVisible((current) => !current)}
+        >
+          {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+        </button>
+      </div>
+      {hint ? <small id={hintId}>{hint}</small> : null}
+      {error ? <small id={errorId} className="field-error">{error}</small> : null}
+    </label>
+  );
+});
+
+export function PasswordRequirements({ password }: { password: string }) {
+  const requirements = passwordRequirements(password);
+  return (
+    <div className="password-requirements" aria-live="polite">
+      <strong>Senha deve conter:</strong>
+      <ul>
+        {requirements.map((requirement) => (
+          <li key={requirement.id} className={requirement.met ? "is-met" : undefined}>
+            {requirement.met ? <CheckCircle2 size={16} aria-hidden="true" /> : <Circle size={16} aria-hidden="true" />}
+            <span>{requirement.label}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement> & { label?: string; error?: string; counter?: boolean }>(function Textarea({
   label,
@@ -146,22 +264,57 @@ export function Modal({
   children,
   actions,
   onClose,
+  closeOnOverlay = true,
+  size = "md",
 }: {
   title: string;
   description?: string;
   children: ReactNode;
   actions?: ReactNode;
   onClose: () => void;
+  closeOnOverlay?: boolean;
+  size?: "md" | "lg";
 }) {
+  const modalRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const previousActive = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const firstFocusable = modalRef.current?.querySelector<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])");
+    firstFocusable?.focus();
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+    document.body.classList.add("modal-open");
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.classList.remove("modal-open");
+      previousActive?.focus();
+    };
+  }, [onClose]);
+
+  function onBackdropClick(event: MouseEvent<HTMLDivElement>) {
+    if (closeOnOverlay && event.target === event.currentTarget) onClose();
+  }
+
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={title}>
-      <section className="modal">
+    <div className="modal-backdrop" role="presentation" onMouseDown={onBackdropClick}>
+      <section
+        className={cx("modal", size === "lg" && "modal-lg")}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+        aria-describedby={description ? "modal-description" : undefined}
+        ref={modalRef}
+      >
         <div className="modal-head">
           <div>
-            <h2>{title}</h2>
-            {description ? <p>{description}</p> : null}
+            <h2 id="modal-title">{title}</h2>
+            {description ? <p id="modal-description">{description}</p> : null}
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose}>Fechar</Button>
+          <button className="modal-close" type="button" aria-label="Fechar modal" onClick={onClose}><X size={18} aria-hidden="true" /></button>
         </div>
         <div className="modal-body">{children}</div>
         {actions ? <footer className="modal-actions">{actions}</footer> : null}
@@ -185,7 +338,7 @@ export function ConfirmDialog({
 }) {
   return (
     <Modal title={title} description={description} onClose={onClose} actions={<><Button variant="outline" onClick={onClose}>Cancelar</Button><Button variant="danger" onClick={onConfirm}>{confirmLabel}</Button></>}>
-      <Alert tone="warning">Esta ação altera dados operacionais do Sirius OS.</Alert>
+      <Alert tone="warning">Esta ação altera dados operacionais do Acrux OS.</Alert>
     </Modal>
   );
 }
@@ -202,7 +355,7 @@ export function Tabs({ children }: { children: ReactNode }) {
   return <div className="tabs" role="tablist">{children}</div>;
 }
 
-export function StatCard({ label, value, detail }: { label: string; value: ReactNode; detail?: string; icon?: ReactNode }) {
+export function StatCard({ label, value, detail, icon }: { label: string; value: ReactNode; detail?: string; icon?: ReactNode }) {
   return (
     <Card className="stat-card">
       <div>
@@ -210,6 +363,7 @@ export function StatCard({ label, value, detail }: { label: string; value: React
         <strong>{value}</strong>
         {detail ? <small>{detail}</small> : null}
       </div>
+      {icon ? <div className="stat-card-icon">{icon}</div> : null}
     </Card>
   );
 }

@@ -113,7 +113,7 @@ class DeepFaceService:
                 align=True,
             )
         except Exception:
-            logger.warning("detector principal falhou; usando fallback", extra={"detector": self.settings.fallback_detector_backend})
+            logger.info("detector principal não encontrou rosto; usando fallback", extra={"detector": self.settings.fallback_detector_backend})
             try:
                 faces = DeepFace.extract_faces(
                     img_path=image,

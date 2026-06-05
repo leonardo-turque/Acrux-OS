@@ -11,7 +11,8 @@ vi.mock("../../../lib/auth", () => ({
 describe("LoginPage", () => {
   it("renders password login and facial login link", () => {
     render(<MemoryRouter><LoginPage /></MemoryRouter>);
-    expect(screen.getByText("Entrar no Sirius OS")).toBeInTheDocument();
+    expect(screen.getByText("Entrar no Acrux OS")).toBeInTheDocument();
+    expect(screen.getByText("@robocep.com.br")).toBeInTheDocument();
     expect(screen.getByText("Entrar com reconhecimento facial")).toBeInTheDocument();
   });
 });

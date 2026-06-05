@@ -51,4 +51,4 @@ As regras de áreas/gestão são reforçadas por índices parciais e triggers Po
 
 ## Reset local
 
-`go run dev.go --reset-db --yes-i-know-this-deletes-local-data` remove o container local `sirius_os_postgres` e o volume local `sirius_os_postgres_data`, recria PostgreSQL limpo e deixa o backend aplicar o schema de forma limpa. A flag é destrutiva e só aceita alvos locais do Sirius OS; URLs remotas, ambientes de produção/staging e SSL obrigatório são bloqueados.
+`go run dev.go --reset-db --yes-i-know-this-deletes-local-data` remove o container local `acrux_os_postgres` e o volume local `acrux_os_postgres_data`, recria PostgreSQL limpo e deixa o backend aplicar o schema de forma limpa. A flag é destrutiva e só aceita alvos locais do Acrux OS; URLs remotas, ambientes de produção/staging e SSL obrigatório são bloqueados.

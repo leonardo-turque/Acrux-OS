@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
 var configFileErrors []string
+var requiredConfigMissing map[string]struct{}
 
 type Config struct {
 	AppEnv string
@@ -86,6 +88,7 @@ type FaceConfig struct {
 type EmailConfig struct {
 	SMTPHost      string
 	SMTPPort      int
+	SMTPTimeout   time.Duration
 	SMTPUsername  string
 	SMTPPassword  string
 	SMTPFromEmail string
@@ -103,53 +106,54 @@ type UploadConfig struct {
 
 func Load() (Config, error) {
 	configFileErrors = nil
+	requiredConfigMissing = map[string]struct{}{}
 	loadLocalEnv()
 
 	cfg := Config{
-		AppEnv: getString("APP_ENV", "development"),
+		AppEnv: getRequiredString("APP_ENV"),
 		HTTP: HTTPConfig{
 			Port:           getFirstString([]string{"API_PORT", "BACKEND_PORT"}, "8080"),
 			ReadTimeout:    getDuration("BACKEND_READ_TIMEOUT", 10*time.Second),
 			WriteTimeout:   getDuration("BACKEND_WRITE_TIMEOUT", 10*time.Second),
 			IdleTimeout:    getDuration("BACKEND_IDLE_TIMEOUT", 60*time.Second),
-			AllowedOrigins: getCSV("ALLOWED_ORIGINS", []string{"http://localhost:5173"}),
+			AllowedOrigins: getRequiredCSV("ALLOWED_ORIGINS"),
 		},
 		DB: DBConfig{
 			URL:             getString("DATABASE_URL", ""),
-			Host:            getFirstString([]string{"DATABASE_HOST", "POSTGRES_HOST"}, "localhost"),
-			Port:            getFirstInt([]string{"DATABASE_PORT", "POSTGRES_PORT"}, 5432),
-			Name:            getFirstString([]string{"DATABASE_NAME", "POSTGRES_DB"}, "sirius_os"),
-			User:            getFirstString([]string{"DATABASE_USER", "POSTGRES_USER"}, "sirius"),
-			Password:        getFirstString([]string{"DATABASE_PASSWORD", "POSTGRES_PASSWORD"}, "sirius_dev_password"),
-			SSLMode:         getString("POSTGRES_SSLMODE", "disable"),
+			Host:            getFirstRequiredString([]string{"DATABASE_HOST", "POSTGRES_HOST"}),
+			Port:            getFirstRequiredInt([]string{"DATABASE_PORT", "POSTGRES_PORT"}),
+			Name:            getFirstRequiredString([]string{"DATABASE_NAME", "POSTGRES_DB"}),
+			User:            getFirstRequiredString([]string{"DATABASE_USER", "POSTGRES_USER"}),
+			Password:        getFirstRequiredString([]string{"DATABASE_PASSWORD", "POSTGRES_PASSWORD"}),
+			SSLMode:         getRequiredString("POSTGRES_SSLMODE"),
 			MaxOpenConns:    getInt("POSTGRES_MAX_OPEN_CONNS", 20),
 			MaxIdleConns:    getInt("POSTGRES_MAX_IDLE_CONNS", 10),
 			ConnMaxLifetime: getDuration("POSTGRES_CONN_MAX_LIFETIME", 30*time.Minute),
 		},
 		Auth: AuthConfig{
-			JWTIssuer:              getString("JWT_ISSUER", "sirius-os"),
+			JWTIssuer:              getString("JWT_ISSUER", "acrux-os"),
 			JWTAccessTTL:           getDuration("JWT_ACCESS_TTL", 15*time.Minute),
 			JWTRefreshTTL:          getDuration("JWT_REFRESH_TTL", 168*time.Hour),
-			JWTSigningKey:          getFirstString([]string{"JWT_SECRET", "JWT_SIGNING_KEY"}, "change-me-in-real-env"),
-			CPFHashPepper:          getString("CPF_HASH_PEPPER", "change-me-cpf-pepper"),
-			BiometricEncryptionKey: getString("BIOMETRIC_ENCRYPTION_KEY", "change-me-32-byte-key-material"),
-			SessionCookieName:      getString("SESSION_COOKIE_NAME", "sirius_session"),
+			JWTSigningKey:          getFirstRequiredString([]string{"JWT_SECRET", "JWT_SIGNING_KEY"}),
+			CPFHashPepper:          getRequiredString("CPF_HASH_PEPPER"),
+			BiometricEncryptionKey: getRequiredString("BIOMETRIC_ENCRYPTION_KEY"),
+			SessionCookieName:      getString("SESSION_COOKIE_NAME", "acrux_session"),
 			SessionSecureCookie:    getBool("SESSION_SECURE_COOKIE", false),
 			LockoutAttempts:        getInt("AUTH_LOCKOUT_ATTEMPTS", 5),
 			LockoutWindow:          getDuration("AUTH_LOCKOUT_WINDOW", 15*time.Minute),
 		},
 		Admin: AdminConfig{
-			Email:         getString("ADMIN_EMAIL", "admin@sirius.local"),
-			Password:      getString("ADMIN_PASSWORD", "admin123"),
-			SessionSecret: getString("ADMIN_SESSION_SECRET", "change_me_admin_session_secret"),
+			Email:         getRequiredString("ADMIN_EMAIL"),
+			Password:      getRequiredString("ADMIN_PASSWORD"),
+			SessionSecret: getRequiredString("ADMIN_SESSION_SECRET"),
 		},
 		Rate: RateLimitConfig{
 			Requests: getInt("RATE_LIMIT_REQUESTS", 10),
 			Window:   getDuration("RATE_LIMIT_WINDOW", time.Minute),
 		},
 		Face: FaceConfig{
-			APIURL:                  getString("FACIAL_API_URL", "http://127.0.0.1:8090"),
-			APISecret:               getString("FACIAL_API_SECRET", "dev_facial_internal_secret"),
+			APIURL:                  getRequiredString("FACIAL_API_URL"),
+			APISecret:               getRequiredString("FACIAL_API_SECRET"),
 			APITimeout:              time.Duration(getInt("FACIAL_API_TIMEOUT_SECONDS", int(getDuration("FACIAL_API_TIMEOUT", 60*time.Second).Seconds()))) * time.Second,
 			StartupTimeout:          time.Duration(getInt("FACIAL_API_STARTUP_TIMEOUT_SECONDS", 180)) * time.Second,
 			Model:                   getString("FACIAL_MODEL", "ArcFace"),
@@ -161,14 +165,15 @@ func Load() (Config, error) {
 			RegisterTokenTTL:        getDuration("FACE_REGISTER_TOKEN_TTL", 15*time.Minute),
 		},
 		Email: EmailConfig{
-			SMTPHost:      getString("SMTP_HOST", ""),
-			SMTPPort:      getInt("SMTP_PORT", 587),
-			SMTPUsername:  getString("SMTP_USERNAME", ""),
-			SMTPPassword:  getString("SMTP_PASSWORD", ""),
-			SMTPFromEmail: getString("SMTP_FROM_EMAIL", "no-reply@sirius.local"),
-			SMTPFromName:  getString("SMTP_FROM_NAME", "Sirius OS"),
+			SMTPHost:      getRequiredString("SMTP_HOST"),
+			SMTPPort:      getRequiredInt("SMTP_PORT"),
+			SMTPTimeout:   getDuration("SMTP_TIMEOUT", 10*time.Second),
+			SMTPUsername:  getRequiredString("SMTP_USERNAME"),
+			SMTPPassword:  getRequiredString("SMTP_PASSWORD"),
+			SMTPFromEmail: getFirstRequiredString([]string{"SMTP_FROM_EMAIL", "SMTP_FROM"}),
+			SMTPFromName:  getRequiredString("SMTP_FROM_NAME"),
 			SMTPUseTLS:    getBool("SMTP_USE_TLS", true),
-			DevMode:       getBool("EMAIL_DEV_MODE", true),
+			DevMode:       getBool("EMAIL_DEV_MODE", false),
 			CodeTTL:       time.Duration(getInt("EMAIL_CODE_TTL_MINUTES", 15)) * time.Minute,
 		},
 		Upload: UploadConfig{
@@ -180,6 +185,10 @@ func Load() (Config, error) {
 
 	if len(configFileErrors) > 0 {
 		return Config{}, fmt.Errorf("erro ao ler arquivos de configuração: %s", strings.Join(configFileErrors, "; "))
+	}
+
+	if missing := missingRequiredConfig(); len(missing) > 0 {
+		return Config{}, fmt.Errorf("variáveis de ambiente obrigatórias ausentes: %s", strings.Join(missing, ", "))
 	}
 
 	if cfg.Auth.JWTSigningKey == "" || cfg.Auth.CPFHashPepper == "" {
@@ -208,8 +217,8 @@ func Load() (Config, error) {
 		if cfg.Email.DevMode {
 			return Config{}, fmt.Errorf("EMAIL_DEV_MODE não pode ficar ativo em produção")
 		}
-		if cfg.Email.SMTPHost == "" || cfg.Email.SMTPUsername == "" || cfg.Email.SMTPPassword == "" {
-			return Config{}, fmt.Errorf("SMTP_HOST, SMTP_USERNAME e SMTP_PASSWORD são obrigatórios em produção")
+		if cfg.Email.SMTPHost == "" || cfg.Email.SMTPPort <= 0 || cfg.Email.SMTPUsername == "" || cfg.Email.SMTPPassword == "" || cfg.Email.SMTPFromEmail == "" || cfg.Email.SMTPFromName == "" {
+			return Config{}, fmt.Errorf("SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM_EMAIL e SMTP_FROM_NAME são obrigatórios em produção")
 		}
 	}
 
@@ -283,11 +292,29 @@ func getFirstString(keys []string, fallback string) string {
 	return fallback
 }
 
+func getFirstRequiredString(keys []string) string {
+	for _, key := range keys {
+		if value, ok := lookupConfigValue(key); ok && value != "" {
+			return value
+		}
+	}
+	markRequiredMissing(strings.Join(keys, " ou "))
+	return ""
+}
+
 func getString(key, fallback string) string {
 	if value, ok := lookupConfigValue(key); ok {
 		return value
 	}
 	return fallback
+}
+
+func getRequiredString(key string) string {
+	if value, ok := lookupConfigValue(key); ok && value != "" {
+		return value
+	}
+	markRequiredMissing(key)
+	return ""
 }
 
 func getFirstInt(keys []string, fallback int) int {
@@ -302,6 +329,21 @@ func getFirstInt(keys []string, fallback int) int {
 	return fallback
 }
 
+func getFirstRequiredInt(keys []string) int {
+	for _, key := range keys {
+		if value, ok := lookupConfigValue(key); ok && strings.TrimSpace(value) != "" {
+			n, err := strconv.Atoi(strings.TrimSpace(value))
+			if err == nil {
+				return n
+			}
+			markRequiredMissing(key + " inválida")
+			return 0
+		}
+	}
+	markRequiredMissing(strings.Join(keys, " ou "))
+	return 0
+}
+
 func getInt(key string, fallback int) int {
 	if value, ok := lookupConfigValue(key); ok {
 		n, err := strconv.Atoi(strings.TrimSpace(value))
@@ -310,6 +352,19 @@ func getInt(key string, fallback int) int {
 		}
 	}
 	return fallback
+}
+
+func getRequiredInt(key string) int {
+	if value, ok := lookupConfigValue(key); ok && strings.TrimSpace(value) != "" {
+		n, err := strconv.Atoi(strings.TrimSpace(value))
+		if err == nil {
+			return n
+		}
+		markRequiredMissing(key + " inválida")
+		return 0
+	}
+	markRequiredMissing(key)
+	return 0
 }
 
 func getBool(key string, fallback bool) bool {
@@ -358,6 +413,33 @@ func getCSV(key string, fallback []string) []string {
 	if len(items) == 0 {
 		return fallback
 	}
+	return items
+}
+
+func getRequiredCSV(key string) []string {
+	items := getCSV(key, nil)
+	if len(items) == 0 {
+		markRequiredMissing(key)
+	}
+	return items
+}
+
+func markRequiredMissing(key string) {
+	if requiredConfigMissing == nil {
+		requiredConfigMissing = map[string]struct{}{}
+	}
+	requiredConfigMissing[key] = struct{}{}
+}
+
+func missingRequiredConfig() []string {
+	if len(requiredConfigMissing) == 0 {
+		return nil
+	}
+	items := make([]string, 0, len(requiredConfigMissing))
+	for key := range requiredConfigMissing {
+		items = append(items, key)
+	}
+	sort.Strings(items)
 	return items
 }
 

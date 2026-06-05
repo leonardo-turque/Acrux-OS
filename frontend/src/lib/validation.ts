@@ -1,10 +1,31 @@
+export type PasswordRequirement = {
+  id: "length" | "upper" | "lower" | "number" | "special";
+  label: string;
+  met: boolean;
+};
+
+export function passwordRequirements(password: string): PasswordRequirement[] {
+  return [
+    { id: "length", label: "Pelo menos 8 caracteres", met: password.length >= 8 },
+    { id: "upper", label: "Uma letra maiúscula", met: /[A-Z]/.test(password) },
+    { id: "lower", label: "Uma letra minúscula", met: /[a-z]/.test(password) },
+    { id: "number", label: "Um número", met: /[0-9]/.test(password) },
+    { id: "special", label: "Um caractere especial (! @ # $ % & * ? _ - . + =)", met: /[!@#$%&*?_\-.+=]/.test(password) },
+  ];
+}
+
 export function passwordMeetsMinimum(password: string): boolean {
-  const hasLength = password.length >= 10;
-  const hasUpper = /[A-Z]/.test(password);
-  const hasLower = /[a-z]/.test(password);
-  const hasNumber = /[0-9]/.test(password);
-  const hasSymbol = /[^A-Za-z0-9]/.test(password);
-  return hasLength && hasUpper && hasLower && hasNumber && hasSymbol;
+  return passwordRequirements(password).every((requirement) => requirement.met);
+}
+
+export function passwordStrengthMessage(password: string): string | null {
+  const missing = passwordRequirements(password).find((requirement) => !requirement.met);
+  if (!missing) return null;
+  if (missing.id === "length") return "A senha precisa conter pelo menos 8 caracteres.";
+  if (missing.id === "upper") return "Inclua pelo menos uma letra maiúscula.";
+  if (missing.id === "lower") return "Inclua pelo menos uma letra minúscula.";
+  if (missing.id === "number") return "Inclua pelo menos um número.";
+  return "Inclua pelo menos um caractere especial.";
 }
 
 export function normalizeCPF(input: string): string {
@@ -69,10 +90,10 @@ export function phoneIsValid(input: string): boolean {
   return (phone.length === 10 || phone.length === 11) && phone[0] !== "0";
 }
 
-export const SIRIUS_EMAIL_DOMAIN = "siriusrobocep.com";
+export const MEMBER_EMAIL_DOMAIN = "robocep.com.br";
 
 export function normalizeEmailLocalPart(input: string): string {
-  return input.toLowerCase();
+  return input.trim().toLowerCase();
 }
 
 export function emailLocalPartError(input: string): string | null {
@@ -90,8 +111,14 @@ export function emailLocalPartIsValid(input: string): boolean {
   return emailLocalPartError(input) === null;
 }
 
-export function buildSiriusEmail(localPart: string): string {
-  return `${localPart.trim().toLowerCase()}@${SIRIUS_EMAIL_DOMAIN}`;
+export function buildMemberEmail(localPart: string): string {
+  return `${normalizeEmailLocalPart(localPart)}@${MEMBER_EMAIL_DOMAIN}`;
+}
+
+export function memberEmailLocalPart(emailOrLocalPart: string): string {
+  const value = normalizeEmailLocalPart(emailOrLocalPart);
+  const suffix = `@${MEMBER_EMAIL_DOMAIN}`;
+  return value.endsWith(suffix) ? value.slice(0, -suffix.length) : value.split("@")[0] ?? value;
 }
 
 export function emailIsValid(value: string): boolean {

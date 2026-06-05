@@ -9,15 +9,16 @@ import (
 	"sync"
 	"time"
 
-	"sirius-os/backend/internal/auth"
-	"sirius-os/backend/internal/config"
-	emailservice "sirius-os/backend/internal/email"
-	"sirius-os/backend/internal/facialclient"
-	"sirius-os/backend/internal/identity"
-	"sirius-os/backend/internal/operations"
-	"sirius-os/backend/internal/security"
-	"sirius-os/backend/internal/sessions"
-	"sirius-os/backend/internal/users"
+	"acrux-os/backend/internal/adminprofile"
+	"acrux-os/backend/internal/auth"
+	"acrux-os/backend/internal/config"
+	emailservice "acrux-os/backend/internal/email"
+	"acrux-os/backend/internal/facialclient"
+	"acrux-os/backend/internal/identity"
+	"acrux-os/backend/internal/operations"
+	"acrux-os/backend/internal/security"
+	"acrux-os/backend/internal/sessions"
+	"acrux-os/backend/internal/users"
 )
 
 type pendingRegistration struct {
@@ -31,18 +32,21 @@ type pendingRegistration struct {
 }
 
 type Server struct {
-	cfg               config.Config
-	logger            *slog.Logger
-	db                *sql.DB
-	identity          *identity.Repository
-	facialClient      *facialclient.Client
-	emailer           *emailservice.Service
-	users             *users.Repository
-	ops               *operations.Repository
-	sessions          *sessions.Repository
-	limiter           *security.Limiter
-	argon2Conf        auth.Argon2Config
-	adminPasswordHash string
+	cfg                config.Config
+	logger             *slog.Logger
+	db                 *sql.DB
+	identity           *identity.Repository
+	facialClient       *facialclient.Client
+	emailer            *emailservice.Service
+	users              *users.Repository
+	ops                *operations.Repository
+	sessions           *sessions.Repository
+	limiter            *security.Limiter
+	argon2Conf         auth.Argon2Config
+	adminProfile       *adminprofile.Repository
+	adminCredentialsMu sync.RWMutex
+	adminEmail         string
+	adminPasswordHash  string
 
 	pendingMu sync.Mutex
 	pending   map[string]pendingRegistration
@@ -88,10 +92,27 @@ func NewServer(cfg config.Config, logger *slog.Logger, db *sql.DB) *Server {
 		emailer:           emailservice.NewService(cfg.Email, logger),
 		limiter:           security.NewLimiter(cfg.Rate.Requests, cfg.Rate.Window, cfg.Auth.LockoutAttempts, cfg.Auth.LockoutWindow),
 		argon2Conf:        argon2Conf,
+		adminProfile:      adminprofile.NewRepository(db),
+		adminEmail:        strings.ToLower(strings.TrimSpace(cfg.Admin.Email)),
 		adminPasswordHash: adminPasswordHash,
 		pending:           make(map[string]pendingRegistration),
 		adminSessions:     make(map[string]time.Time),
 	}
+}
+
+func (s *Server) InitializeAdminProfile(ctx context.Context) error {
+	if err := s.adminProfile.Ensure(ctx, s.adminEmail, s.adminPasswordHash); err != nil {
+		return err
+	}
+	profile, err := s.adminProfile.Get(ctx)
+	if err != nil {
+		return err
+	}
+	s.adminCredentialsMu.Lock()
+	s.adminEmail = profile.Email
+	s.adminPasswordHash = profile.PasswordHash
+	s.adminCredentialsMu.Unlock()
+	return nil
 }
 
 func (s *Server) Handler() http.Handler {
@@ -115,6 +136,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/password/forgot", s.passwordForgot)
 	mux.HandleFunc("POST /api/v1/auth/password/verify-code", s.passwordVerifyCode)
 	mux.HandleFunc("POST /api/v1/auth/password/reset", s.passwordReset)
+	mux.HandleFunc("GET /api/v1/facial/status", s.facialStatus)
+	mux.HandleFunc("GET /api/v1/facial/me", s.withAuth(s.facialMe))
+	mux.HandleFunc("POST /api/v1/facial/enroll", s.withAuth(s.facialEnroll))
+	mux.HandleFunc("POST /api/v1/facial/verify", s.withAuth(s.facialVerify))
+	mux.HandleFunc("DELETE /api/v1/facial/me", s.withAuth(s.facialDeleteMe))
 	mux.HandleFunc("GET /api/v1/dashboard/me", s.withAuth(s.dashboardMe))
 	mux.HandleFunc("GET /api/v1/dashboard/me/activity", s.withAuth(s.dashboardActivity))
 	mux.HandleFunc("POST /api/v1/admin/login", s.adminLogin)
@@ -168,6 +194,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/account/change-email/start", s.withAuth(s.accountChangeEmailStart))
 	mux.HandleFunc("POST /api/v1/account/change-email/verify", s.withAuth(s.accountChangeEmailVerify))
 	mux.HandleFunc("POST /api/v1/account/change-password", s.withAuth(s.accountChangePassword))
+	mux.HandleFunc("GET /api/internal/health", s.internalHealth)
+	mux.HandleFunc("GET /api/internal/health/backend", s.internalBackendHealth)
+	mux.HandleFunc("GET /api/internal/health/database", s.internalDatabaseHealth)
+	mux.HandleFunc("GET /api/internal/health/facial", s.internalFacialHealth)
+	mux.HandleFunc("GET /api/internal/me", s.withInternalAdminAuth(s.internalAdminMe))
+	mux.HandleFunc("PATCH /api/internal/me/email", s.withInternalAdminAuth(s.internalAdminUpdateEmail))
+	mux.HandleFunc("PATCH /api/internal/me/password", s.withInternalAdminAuth(s.internalAdminUpdatePassword))
+	mux.HandleFunc("POST /api/internal/me/facial", s.withInternalAdminAuth(s.internalAdminSaveFacial))
+	mux.HandleFunc("DELETE /api/internal/me/facial", s.withInternalAdminAuth(s.internalAdminDeleteFacial))
+	mux.HandleFunc("GET /api/internal/me/facial-status", s.withInternalAdminAuth(s.internalAdminFacialStatus))
+	mux.HandleFunc("GET /api/internal/admin/users", s.withInternalAdminAuth(s.internalAdminListUsers))
+	mux.HandleFunc("PATCH /api/internal/admin/users/{id}/email", s.withInternalAdminAuth(s.internalAdminUpdateUserEmail))
+	mux.HandleFunc("PATCH /api/internal/admin/users/{id}/password", s.withInternalAdminAuth(s.internalAdminUpdateUserPassword))
 
 	return s.withRecover(
 		s.withCORS(

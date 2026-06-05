@@ -11,6 +11,7 @@ import (
 )
 
 var ErrDuplicateUser = errors.New("email ou cpf já cadastrados")
+var ErrUserNotFound = errors.New("usuário não encontrado")
 var ErrDuplicateRegistration = errors.New("solicitação pendente duplicada")
 var ErrRegistrationNotFound = errors.New("solicitação não encontrada")
 var ErrInvalidRegistrationState = errors.New("estado da solicitação não permite a operação")
@@ -38,26 +39,26 @@ type Repository struct {
 }
 
 type User struct {
-	ID              string
-	Email           string
-	CPFHash         string
-	CPFLast4        string
-	CPFNormalized   sql.NullString
-	CPFDisplay      sql.NullString
-	FullName        string
-	BirthDate       time.Time
-	Phone           string
-	PhoneNormalized sql.NullString
-	PhoneDisplay    sql.NullString
-	Area            sql.NullString
-	Status          string
-	Role            string
-	FaceEnrolled    bool
-	EmailVerifiedAt sql.NullTime
-	CreatedAt       time.Time
-	BlockedUntil    sql.NullTime
-	DisabledAt      sql.NullTime
-	DeletedAt       sql.NullTime
+	ID                  string
+	Email               string
+	CPFHash             string
+	CPFLast4            string
+	CPFNormalized       sql.NullString
+	CPFDisplay          sql.NullString
+	FullName            string
+	BirthDate           time.Time
+	Phone               string
+	PhoneNormalized     sql.NullString
+	PhoneDisplay        sql.NullString
+	Area                sql.NullString
+	Status              string
+	Role                string
+	FaceEnrolled        bool
+	EmailVerifiedAt     sql.NullTime
+	CreatedAt           time.Time
+	BlockedUntil        sql.NullTime
+	DisabledAt          sql.NullTime
+	DeletedAt           sql.NullTime
 	ResponsibleFullName string
 	ResponsibleEmail    string
 	ResponsibleCPF      string
@@ -290,6 +291,17 @@ func (r *Repository) SaveEmailVerificationCode(ctx context.Context, registration
 	_, err := r.db.ExecContext(ctx, query, registrationID, email, codeHash, expiresAt)
 	if err != nil {
 		return fmt.Errorf("salvar código de email: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) DeleteRegistrationRequest(ctx context.Context, registrationID string) error {
+	const query = `
+		DELETE FROM registration_requests
+		WHERE id = $1 AND status = 'pending_email_verification'
+	`
+	if _, err := r.db.ExecContext(ctx, query, registrationID); err != nil {
+		return fmt.Errorf("remover solicitação de cadastro: %w", err)
 	}
 	return nil
 }
@@ -585,9 +597,79 @@ func (r *Repository) GetActiveFaceTemplateByUserID(ctx context.Context, userID s
 	const query = `
 		SELECT id, user_id, model, detector_backend, distance_metric, embedding, created_at, updated_at
 		FROM user_face_templates
-		WHERE user_id = $1 AND deleted_at IS NULL
+		WHERE user_id = $1 AND active = TRUE AND deleted_at IS NULL
 	`
 	return scanFaceTemplate(r.db.QueryRowContext(ctx, query, userID))
+}
+
+func (r *Repository) SaveUserFaceTemplate(ctx context.Context, userID string, template FaceTemplate) error {
+	embeddingJSON, err := json.Marshal(template.Embedding)
+	if err != nil {
+		return fmt.Errorf("serializar template facial: %w", err)
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("abrir transação: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+	result, err := tx.ExecContext(ctx, `UPDATE users SET face_enrolled=TRUE, updated_at=NOW() WHERE id=$1 AND deleted_at IS NULL`, userID)
+	if err != nil {
+		return fmt.Errorf("marcar facial do usuário: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("verificar usuário: %w", err)
+	}
+	if affected == 0 {
+		return ErrUserNotFound
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE user_face_templates SET active=FALSE, deleted_at=NOW(), updated_at=NOW() WHERE user_id=$1 AND deleted_at IS NULL`, userID); err != nil {
+		return fmt.Errorf("desativar templates faciais anteriores: %w", err)
+	}
+	if _, err = tx.ExecContext(ctx, `
+		INSERT INTO user_face_templates (id, user_id, model, detector_backend, distance_metric, embedding, active)
+		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5::jsonb, TRUE)
+	`, userID, template.Model, template.DetectorBackend, template.DistanceMetric, string(embeddingJSON)); err != nil {
+		return fmt.Errorf("inserir template facial: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("confirmar template facial: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) DeleteUserFaceTemplate(ctx context.Context, userID string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("abrir transação: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+	result, err := tx.ExecContext(ctx, `UPDATE users SET face_enrolled=FALSE, updated_at=NOW() WHERE id=$1 AND deleted_at IS NULL`, userID)
+	if err != nil {
+		return fmt.Errorf("marcar facial removida: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("verificar usuário: %w", err)
+	}
+	if affected == 0 {
+		return ErrUserNotFound
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE user_face_templates SET active=FALSE, deleted_at=NOW(), updated_at=NOW() WHERE user_id=$1 AND deleted_at IS NULL`, userID); err != nil {
+		return fmt.Errorf("remover templates faciais: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("confirmar remoção facial: %w", err)
+	}
+	return nil
 }
 
 func (r *Repository) ListActiveFaceTemplates(ctx context.Context) ([]FaceTemplate, error) {
@@ -595,7 +677,7 @@ func (r *Repository) ListActiveFaceTemplates(ctx context.Context) ([]FaceTemplat
 		SELECT ft.id, ft.user_id, ft.model, ft.detector_backend, ft.distance_metric, ft.embedding, ft.created_at, ft.updated_at
 		FROM user_face_templates ft
 		JOIN users u ON u.id = ft.user_id
-		WHERE ft.deleted_at IS NULL AND u.face_enrolled = TRUE AND u.status IN ('approved', 'active') AND u.deleted_at IS NULL AND u.disabled_at IS NULL AND (u.blocked_until IS NULL OR u.blocked_until < NOW()) AND NOT EXISTS (SELECT 1 FROM access_blocks ab WHERE ab.user_id=u.id AND ab.active=TRUE AND (ab.ends_at IS NULL OR ab.ends_at > NOW()))
+		WHERE ft.active = TRUE AND ft.deleted_at IS NULL AND u.face_enrolled = TRUE AND u.status IN ('approved', 'active') AND u.deleted_at IS NULL AND u.disabled_at IS NULL AND (u.blocked_until IS NULL OR u.blocked_until < NOW()) AND NOT EXISTS (SELECT 1 FROM access_blocks ab WHERE ab.user_id=u.id AND ab.active=TRUE AND (ab.ends_at IS NULL OR ab.ends_at > NOW()))
 	`
 	rows, err := r.db.QueryContext(ctx, query)
 	if err != nil {
@@ -853,13 +935,51 @@ func (r *Repository) ChangePassword(ctx context.Context, userID, passwordHash st
 			_ = tx.Rollback()
 		}
 	}()
-	if _, err = tx.ExecContext(ctx, `UPDATE user_credentials SET password_hash=$2, updated_at=NOW() WHERE user_id=$1`, userID, passwordHash); err != nil {
+	result, err := tx.ExecContext(ctx, `UPDATE user_credentials SET password_hash=$2, updated_at=NOW() WHERE user_id=$1`, userID, passwordHash)
+	if err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE password_credentials SET password_hash=$2, updated_at=NOW() WHERE user_id=$1`, userID, passwordHash); err != nil {
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		err = ErrUserNotFound
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `
+		INSERT INTO password_credentials (user_id, password_hash)
+		VALUES ($1, $2)
+		ON CONFLICT (user_id) DO UPDATE SET password_hash=EXCLUDED.password_hash, updated_at=NOW()
+	`, userID, passwordHash); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+func (r *Repository) AdminUpdateEmail(ctx context.Context, userID, email string) error {
+	result, err := r.db.ExecContext(ctx, `
+		UPDATE users
+		SET email=$2, updated_at=NOW()
+		WHERE id=$1
+		  AND deleted_at IS NULL
+		  AND NOT EXISTS (
+			SELECT 1 FROM users existing
+			WHERE existing.email=$2
+			  AND existing.id<>users.id
+			  AND existing.deleted_at IS NULL
+		  )
+	`, userID, email)
+	if err != nil {
+		return err
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		var exists bool
+		if err := r.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id=$1 AND deleted_at IS NULL)`, userID).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return ErrUserNotFound
+		}
+		return ErrDuplicateUser
+	}
+	return nil
 }
 
 func scanUser(row interface{ Scan(dest ...any) error }) (User, error) {

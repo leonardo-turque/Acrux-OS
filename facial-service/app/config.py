@@ -14,10 +14,17 @@ def env_value(name: str, default: str) -> str:
     return default
 
 
+def env_required(name: str) -> str:
+    value = env_value(name, "")
+    if value == "":
+        raise RuntimeError(f"{name} is required")
+    return value
+
+
 class Settings(BaseModel):
     host: str = env_value("FACIAL_API_HOST", "127.0.0.1")
     port: int = int(env_value("FACIAL_API_PORT", "8090"))
-    internal_secret: str = env_value("FACIAL_API_SECRET", "dev_facial_internal_secret")
+    internal_secret: str = env_required("FACIAL_API_SECRET")
     model: str = env_value("FACIAL_MODEL", "ArcFace")
     detector_backend: str = env_value("FACIAL_DETECTOR_BACKEND", "retinaface")
     fallback_detector_backend: str = env_value("FACIAL_FALLBACK_DETECTOR_BACKEND", "opencv")

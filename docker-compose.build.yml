@@ -1,22 +1,23 @@
 # Local build overlay.
+# Requires .env next to docker-compose.yml.
 # Use with:
 #   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 services:
   backend:
-    image: sirius-os-backend:local
+    image: acrux-os-backend:local
     build:
       context: ./backend
       dockerfile: Dockerfile
 
   frontend:
-    image: sirius-os-frontend:local
+    image: acrux-os-frontend:local
     build:
       context: ./frontend
       dockerfile: Dockerfile
 
   facial:
-    image: sirius-os-facial:local
+    image: acrux-os-facial:local
     build:
       context: ./facial-service
       dockerfile: Dockerfile

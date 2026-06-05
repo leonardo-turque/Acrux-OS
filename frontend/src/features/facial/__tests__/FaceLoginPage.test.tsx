@@ -18,8 +18,13 @@ vi.mock("../../../lib/auth", () => ({
 }));
 
 describe("FaceLoginPage", () => {
-  it("does not ask for email or CPF", () => {
+  it("renders the premium facial login card without legacy wording", async () => {
     render(<MemoryRouter><FaceLoginPage /></MemoryRouter>);
-    expect(screen.queryByText("Email ou CPF")).not.toBeInTheDocument();
+    expect(screen.getByText("Entrar com reconhecimento facial")).toBeInTheDocument();
+    expect(screen.getByText("Reconhecimento facial seguro")).toBeInTheDocument();
+    expect(screen.getByText("Usar usuário institucional e senha")).toBeInTheDocument();
+    expect(await screen.findByText("Aguardando serviço facial")).toBeInTheDocument();
+    expect(screen.queryByText(/entrar sem informar/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/email ou cpf/i)).not.toBeInTheDocument();
   });
 });

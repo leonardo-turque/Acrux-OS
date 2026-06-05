@@ -1,8 +1,8 @@
-# Docker
+# Docker e Podman
 
 ## Arquitetura
 
-O `docker-compose.yml` principal é o arquivo de VPS. Ele não usa `build:` e pode ser copiado sozinho para um servidor.
+O `docker-compose.yml` principal é o arquivo de VPS. Ele não usa `build:` e deve ser acompanhado por um `.env` na mesma pasta. Docker Compose e Podman Compose leem esse arquivo automaticamente para interpolar a configuração.
 
 Serviços:
 
@@ -14,23 +14,26 @@ Serviços:
 
 Rede interna:
 
-- `sirius_os_private`
+- `acrux_os_private`
 
 Volumes:
 
-- `sirius_os_secrets`: secrets gerados uma vez.
-- `sirius_os_postgres_data`: dados do banco.
-- `sirius_os_uploads`: anexos do ponto.
-- `sirius_os_deepface_models`: cache/pesos do DeepFace.
+- `acrux_os_secrets`: secrets gerados uma vez.
+- `acrux_os_postgres_data`: dados do banco.
+- `acrux_os_uploads`: anexos do ponto.
+- `acrux_os_deepface_models`: cache/pesos do DeepFace.
 
 ## Compose de VPS
 
 Uso esperado:
 
 ```bash
-mkdir sirius-os
-cd sirius-os
-curl -fsSLO https://raw.githubusercontent.com/leonardo-turque/Sirius-OS/main/docker-compose.yml
+mkdir acrux-os
+cd acrux-os
+curl -fsSLO https://raw.githubusercontent.com/leonardo-turque/Acrux-OS/main/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/leonardo-turque/Acrux-OS/main/.env.example
+cp .env.example .env
+nano .env
 docker compose up -d
 ```
 
@@ -41,6 +44,30 @@ docker compose pull
 docker compose up -d
 ```
 
+O mesmo compose funciona com Podman:
+
+```bash
+podman compose up -d
+```
+
+Se a instalação expuser apenas o binário legado:
+
+```bash
+podman-compose up -d
+```
+
+### Podman rootless e porta 80
+
+Em instalações rootless, o kernel pode impedir a publicação de `80:80` com `rootlessport cannot expose privileged port 80`. Libere a porta no host:
+
+```bash
+echo 'net.ipv4.ip_unprivileged_port_start=80' | sudo tee /etc/sysctl.d/99-rootless-ports.conf
+sudo sysctl --system
+podman compose up -d
+```
+
+Sem permissão para alterar `sysctl`, use um override Compose com uma porta pública `>= 1024`, por exemplo `8088:80`.
+
 ## Compose de build local
 
 Para desenvolver ou validar imagens a partir do código fonte:
@@ -49,27 +76,35 @@ Para desenvolver ou validar imagens a partir do código fonte:
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
+Com Podman:
+
+```bash
+podman compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+```
+
 O overlay `docker-compose.build.yml` troca as imagens remotas por imagens locais:
 
-- `sirius-os-backend:local`
-- `sirius-os-frontend:local`
-- `sirius-os-facial:local`
+- `acrux-os-backend:local`
+- `acrux-os-frontend:local`
+- `acrux-os-facial:local`
 
 ## Secrets
 
-O backend aceita variáveis diretas e também o padrão `_FILE`. Variável direta tem prioridade sobre arquivo.
+O `.env` é a fonte padrão para a configuração do Compose. O serviço `secrets-init` copia valores sensíveis preenchidos no `.env` para arquivos persistentes no volume `acrux_os_secrets`; quando uma chave sensível fica vazia, ele gera um valor aleatório. Depois do primeiro boot, os arquivos existentes não são sobrescritos.
+
+O backend aceita variáveis diretas e também o padrão `_FILE`. No Compose principal, os secrets são entregues por `_FILE` para evitar que valores sensíveis sejam injetados diretamente nos containers da aplicação.
 
 Principais arquivos usados no compose:
 
-- `DATABASE_NAME_FILE=/run/sirius-secrets/postgres_db`
-- `DATABASE_USER_FILE=/run/sirius-secrets/postgres_user`
-- `DATABASE_PASSWORD_FILE=/run/sirius-secrets/postgres_password`
-- `JWT_SECRET_FILE=/run/sirius-secrets/jwt_secret`
-- `CPF_HASH_PEPPER_FILE=/run/sirius-secrets/cpf_hash_pepper`
-- `BIOMETRIC_ENCRYPTION_KEY_FILE=/run/sirius-secrets/biometric_encryption_key`
-- `ADMIN_PASSWORD_FILE=/run/sirius-secrets/admin_password`
-- `ADMIN_SESSION_SECRET_FILE=/run/sirius-secrets/admin_session_secret`
-- `FACIAL_API_SECRET_FILE=/run/sirius-secrets/facial_api_secret`
+- `DATABASE_NAME_FILE=/run/acrux-secrets/postgres_db`
+- `DATABASE_USER_FILE=/run/acrux-secrets/postgres_user`
+- `DATABASE_PASSWORD_FILE=/run/acrux-secrets/postgres_password`
+- `JWT_SECRET_FILE=/run/acrux-secrets/jwt_secret`
+- `CPF_HASH_PEPPER_FILE=/run/acrux-secrets/cpf_hash_pepper`
+- `BIOMETRIC_ENCRYPTION_KEY_FILE=/run/acrux-secrets/biometric_encryption_key`
+- `ADMIN_PASSWORD_FILE=/run/acrux-secrets/admin_password`
+- `ADMIN_SESSION_SECRET_FILE=/run/acrux-secrets/admin_session_secret`
+- `FACIAL_API_SECRET_FILE=/run/acrux-secrets/facial_api_secret`
 
 O PostgreSQL usa:
 
@@ -95,6 +130,13 @@ O frontend usa chamadas relativas (`/api/v1/...`), então o build de produção 
 
 Readiness real do DeepFace fica em `GET /ready` no container `facial`; durante warmup pode retornar `503`.
 
+Para diagnóstico pela API do backend:
+
+- `GET /api/internal/health`
+- `GET /api/internal/health/backend`
+- `GET /api/internal/health/database`
+- `GET /api/internal/health/facial`
+
 ## Publicação de imagens
 
 Workflow:
@@ -103,14 +145,14 @@ Workflow:
 
 Publica no GHCR com `GITHUB_TOKEN`:
 
-- `ghcr.io/leonardo-turque/sirius-os/sirius-os-backend:latest`
-- `ghcr.io/leonardo-turque/sirius-os/sirius-os-frontend:latest`
-- `ghcr.io/leonardo-turque/sirius-os/sirius-os-facial:latest`
+- `ghcr.io/leonardo-turque/acrux-os/acrux-os-backend:latest`
+- `ghcr.io/leonardo-turque/acrux-os/acrux-os-frontend:latest`
+- `ghcr.io/leonardo-turque/acrux-os/acrux-os-facial:latest`
 
 Tags Git `v*` geram imagens versionadas:
 
-- `ghcr.io/leonardo-turque/sirius-os/sirius-os-backend:v0.1.0`
-- `ghcr.io/leonardo-turque/sirius-os/sirius-os-frontend:v0.1.0`
-- `ghcr.io/leonardo-turque/sirius-os/sirius-os-facial:v0.1.0`
+- `ghcr.io/leonardo-turque/acrux-os/acrux-os-backend:v0.1.0`
+- `ghcr.io/leonardo-turque/acrux-os/acrux-os-frontend:v0.1.0`
+- `ghcr.io/leonardo-turque/acrux-os/acrux-os-facial:v0.1.0`
 
-Os pacotes GHCR precisam estar públicos para `docker compose up -d` funcionar sem login. Se estiverem privados, rode `docker login ghcr.io` na VPS.
+Os pacotes GHCR precisam estar públicos para o Compose funcionar sem login. Se estiverem privados, rode `docker login ghcr.io` ou `podman login ghcr.io` na VPS.

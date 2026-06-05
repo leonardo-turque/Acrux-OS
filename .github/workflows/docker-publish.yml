@@ -24,13 +24,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - image: sirius-os-backend
+          - image: acrux-os-backend
             context: ./backend
             dockerfile: ./backend/Dockerfile
-          - image: sirius-os-frontend
+          - image: acrux-os-frontend
             context: ./frontend
             dockerfile: ./frontend/Dockerfile
-          - image: sirius-os-facial
+          - image: acrux-os-facial
             context: ./facial-service
             dockerfile: ./facial-service/Dockerfile
 

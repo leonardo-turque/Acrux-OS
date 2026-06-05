@@ -3,23 +3,44 @@ package http
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
-	"sirius-os/backend/internal/auth"
+	"acrux-os/backend/internal/auth"
+
+	"github.com/google/uuid"
 )
 
 type contextKey string
 
 const claimsKey contextKey = "claims"
 const adminClaimsKey contextKey = "admin_claims"
+const requestIDKey contextKey = "request_id"
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *statusRecorder) Write(body []byte) (int, error) {
+	if r.status == 0 {
+		r.WriteHeader(http.StatusOK)
+	}
+	return r.ResponseWriter.Write(body)
+}
 
 func (s *Server) withRecover(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
-				s.logger.Error("panic recuperado", "path", r.URL.Path)
+				s.logger.Error("panic recuperado", "path", r.URL.Path, "request_id", requestIDFromContext(r.Context()))
 				writeError(w, http.StatusInternalServerError, "erro interno")
 			}
 		}()
@@ -30,10 +51,23 @@ func (s *Server) withRecover(next http.Handler) http.Handler {
 func (s *Server) withLogging(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		next.ServeHTTP(w, r)
-		s.logger.Info("request",
+		requestID := strings.TrimSpace(r.Header.Get("X-Request-ID"))
+		if requestID == "" || len(requestID) > 128 {
+			requestID = uuid.NewString()
+		}
+		w.Header().Set("X-Request-ID", requestID)
+		ctx := context.WithValue(r.Context(), requestIDKey, requestID)
+		recorder := &statusRecorder{ResponseWriter: w}
+		next.ServeHTTP(recorder, r.WithContext(ctx))
+		status := recorder.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		s.logger.Log(ctx, requestLogLevel(status), "request concluída",
+			"request_id", requestID,
 			"method", r.Method,
 			"path", r.URL.Path,
+			"status", status,
 			"duration_ms", time.Since(start).Milliseconds(),
 		)
 	})
@@ -61,7 +95,7 @@ func (s *Server) withCORS(next http.Handler) http.Handler {
 			if _, ok := allowMap[origin]; ok {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Request-ID")
 				w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,PATCH,OPTIONS")
 			}
 		}
@@ -97,8 +131,20 @@ func (s *Server) withAdminAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func (s *Server) withInternalAdminAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		claims, err := s.extractAdminClaimsFromRequest(r)
+		if err != nil {
+			writeInternalError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Autenticação administrativa inválida.")
+			return
+		}
+		ctx := context.WithValue(r.Context(), adminClaimsKey, claims)
+		next(w, r.WithContext(ctx))
+	}
+}
+
 func (s *Server) extractClaimsFromRequest(r *http.Request) (auth.Claims, error) {
-	cookie, err := r.Cookie("sirius_access")
+	cookie, err := r.Cookie("acrux_access")
 	if err != nil {
 		return auth.Claims{}, err
 	}
@@ -129,10 +175,6 @@ func (s *Server) extractAdminClaimsFromRequest(r *http.Request) (auth.Claims, er
 	if err != nil {
 		return auth.Claims{}, err
 	}
-	if claims.UserID != s.cfg.Admin.Email {
-		return auth.Claims{}, fmt.Errorf("admin inválido")
-	}
-
 	s.adminSessionsMu.Lock()
 	defer s.adminSessionsMu.Unlock()
 
@@ -145,6 +187,21 @@ func (s *Server) extractAdminClaimsFromRequest(r *http.Request) (auth.Claims, er
 		return auth.Claims{}, fmt.Errorf("sessão admin expirada")
 	}
 	return claims, nil
+}
+
+func requestIDFromContext(ctx context.Context) string {
+	requestID, _ := ctx.Value(requestIDKey).(string)
+	return requestID
+}
+
+func requestLogLevel(status int) slog.Level {
+	if status >= http.StatusInternalServerError {
+		return slog.LevelError
+	}
+	if status >= http.StatusBadRequest {
+		return slog.LevelWarn
+	}
+	return slog.LevelInfo
 }
 
 func getClientIP(r *http.Request) string {

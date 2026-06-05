@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps, type TooltipValueType } from "recharts";
 import { Alert, Badge, Button, Card, EmptyState, Modal, Skeleton, StatCard } from "../../components/ui";
 import { DashboardLayout } from "../../layouts/DashboardLayout";
-import { attendanceActivity, attendanceMe, dashboardMe, listCalendarEvents, AttendanceActivity, CalendarEvent, User, WorkSession } from "../../lib/api";
+import { attendanceActivity, attendanceMe, dashboardMe, listCalendarEvents, systemStatus, AttendanceActivity, CalendarEvent, SystemStatus, User, WorkSession } from "../../lib/api";
 import { areaLabel } from "../../lib/areas";
 import { userAreaNames } from "../../lib/permissions";
 import { roleLabel, statusLabel, statusTone } from "../../lib/status";
@@ -164,10 +164,10 @@ function ActivityLineChart({ activity }: { activity: AttendanceActivity | null }
               <Line
                 type="monotone"
                 dataKey="totalHours"
-                stroke="#0f766e"
+                stroke="#1d4ed8"
                 strokeWidth={2.5}
                 dot={false}
-                activeDot={{ r: 5, stroke: "#ffffff", strokeWidth: 2, fill: "#0f766e" }}
+                activeDot={{ r: 5, stroke: "#ffffff", strokeWidth: 2, fill: "#1d4ed8" }}
                 isAnimationActive={false}
               />
             </LineChart>
@@ -184,16 +184,18 @@ export function DashboardPage() {
   const [attendance, setAttendance] = useState<WorkSession[]>([]);
   const [activity, setActivity] = useState<AttendanceActivity | null>(null);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [serviceStatus, setServiceStatus] = useState<SystemStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [todayModalClosed, setTodayModalClosed] = useState(false);
 
   useEffect(() => {
-    Promise.all([dashboardMe(), attendanceMe(), listCalendarEvents(), attendanceActivity()])
-      .then(([user, attendanceData, eventData, activityData]) => {
+    Promise.all([dashboardMe(), attendanceMe(), listCalendarEvents(), attendanceActivity(), systemStatus()])
+      .then(([user, attendanceData, eventData, activityData, statusData]) => {
         setMe(user);
         setAttendance(attendanceData.items ?? []);
         setEvents(eventData.items ?? []);
         setActivity(activityData);
+        setServiceStatus(statusData);
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Falha ao carregar painel"));
   }, []);
@@ -224,15 +226,25 @@ export function DashboardPage() {
         {error ? <Alert tone="danger">{error}</Alert> : null}
         {!me ? <Card><Skeleton lines={4} /></Card> : (
           <>
+            {!me.face_enrolled ? <Alert tone="warning">Seu reconhecimento facial ainda não está cadastrado. Configure a facial para usar ponto, ações sensíveis e login facial sem interrupções.</Alert> : null}
             <section className="metric-grid dashboard-metrics">
               <StatCard label="Status da conta" value={statusLabel(me.status)} detail={roleLabel(me.role)} />
               <StatCard label="Áreas" value={areas.length || 0} detail={areas.join(", ") || "Sem área atribuída"} />
               <StatCard label="Ponto atual" value={current ? "Em andamento" : "Livre"} detail={current ? "Jornada aberta agora" : "Nenhuma jornada aberta"} />
+              <StatCard label="Facial" value={me.face_enrolled ? "Cadastrada" : "Pendente"} detail={serviceStatus?.facial.ready ? "Serviço pronto" : "Serviço carregando"} />
               <StatCard label="Horas recentes" value={formatHours(recentHours)} detail="Últimos 90 dias finalizados" />
             </section>
             <section className="dashboard-main-grid">
               <ActivityLineChart activity={normalizedActivity} />
               <aside className="dashboard-side-stack">
+                <Card className="compact-card guidance-card">
+                  <h3>Próximos passos</h3>
+                  <div className="mini-list">
+                    <div><strong>{me.face_enrolled ? "Facial pronta" : "Cadastrar facial"}</strong><span>{me.face_enrolled ? "Seu rosto já protege ações sensíveis." : "Acesse configurações para iniciar o cadastro."}</span></div>
+                    <div><strong>{current ? "Jornada aberta" : "Ponto disponível"}</strong><span>{current ? "Finalize a jornada ao concluir a atividade." : "Inicie uma jornada quando começar uma atividade."}</span></div>
+                    <div><strong>{todayEvents.length ? "Evento hoje" : "Sem evento hoje"}</strong><span>{todayEvents.length ? "Confira a agenda antes de iniciar o ponto." : "Acompanhe novos eventos no calendário."}</span></div>
+                  </div>
+                </Card>
                 <Card className="compact-card">
                   <h3>Agenda de hoje</h3>
                   {todayEvents.length === 0 ? <p className="text-muted">Nenhum evento agendado para hoje.</p> : (

@@ -6,24 +6,24 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/sirius-api ./cmd/api
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/acrux-api ./cmd/api
 
 FROM docker.io/library/alpine:3.20
 
-RUN addgroup -S -g 10001 sirius && adduser -S -u 10001 -G sirius sirius \
+RUN addgroup -S -g 10001 acrux && adduser -S -u 10001 -G acrux acrux \
     && apk add --no-cache ca-certificates tzdata wget \
-    && mkdir -p /var/lib/sirius-os/uploads \
-    && chown -R sirius:sirius /var/lib/sirius-os
+    && mkdir -p /var/lib/acrux-os/uploads \
+    && chown -R acrux:acrux /var/lib/acrux-os
 
 WORKDIR /app
 
-COPY --from=builder /out/sirius-api /usr/local/bin/sirius-api
+COPY --from=builder /out/acrux-api /usr/local/bin/acrux-api
 
 ENV API_PORT=8080 \
-    UPLOAD_DIR=/var/lib/sirius-os/uploads
+    UPLOAD_DIR=/var/lib/acrux-os/uploads
 
-USER sirius
+USER acrux
 
 EXPOSE 8080
 
-CMD ["sirius-api"]
+CMD ["acrux-api"]

@@ -1,5 +1,7 @@
 import logging
 import threading
+import time
+import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -10,7 +12,7 @@ from .deepface_service import DeepFaceService, FaceServiceError
 from .schemas import DetectResponse, EnrollResponse, ImagePayload, ReadyResponse, VerifyPayload, VerifyResponse
 from .security import require_internal_secret
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s service=facial %(message)s")
 logger = logging.getLogger("facial-service")
 
 _ready_state = {
@@ -38,14 +40,16 @@ def service() -> DeepFaceService:
 
 def warmup_models() -> None:
     settings = get_settings()
-    logger.info("warmup starting model=%s detector=%s", settings.model, settings.detector_backend)
+    logger.info("[ACRUX FACIAL] Inicializando serviço facial. model=%s detector=%s", settings.model, settings.detector_backend)
     try:
         service().warmup()
         _set_ready_state(status="ready", model_loaded=True, detector_loaded=True, error="")
-        logger.info("warmup complete model=%s detector=%s", settings.model, settings.detector_backend)
+        logger.info("[ACRUX FACIAL] Serviço facial iniciado com sucesso.")
+        logger.info("[ACRUX FACIAL] Porta: 8090")
+        logger.info("[ACRUX FACIAL] Status: pronto para receber requisições.")
     except FaceServiceError as exc:
         _set_ready_state(status="error", model_loaded=False, detector_loaded=False, error=exc.message)
-        logger.exception("warmup failed")
+        logger.exception("[ACRUX FACIAL] Falha ao iniciar serviço facial. error=%s", exc.message)
 
 
 @asynccontextmanager
@@ -55,13 +59,24 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Sirius OS Facial API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Acrux OS Facial API", version="0.1.0", lifespan=lifespan)
 
 
 @app.middleware("http")
 async def safe_logging(request: Request, call_next):
+    request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+    started_at = time.perf_counter()
     response = await call_next(request)
-    logger.info("request", extra={"endpoint": request.url.path, "status_code": response.status_code})
+    response.headers["X-Request-ID"] = request_id
+    if request.url.path not in {"/health", "/ready"}:
+        logger.info(
+            "request concluída request_id=%s method=%s path=%s status=%s duration_ms=%s",
+            request_id,
+            request.method,
+            request.url.path,
+            response.status_code,
+            round((time.perf_counter() - started_at) * 1000),
+        )
     return response
 
 
@@ -72,19 +87,19 @@ def health() -> dict[str, str]:
 
 @app.get("/ready", response_model=ReadyResponse)
 def ready():
-	state = _get_ready_state()
-	if state["status"] != "ready":
-		return JSONResponse(
-			status_code=503,
-			content={"status": state["status"], "error": state.get("error", "")},
-		)
-	return ReadyResponse(status="ready", model_loaded=True, detector_loaded=True)
+    state = _get_ready_state()
+    if state["status"] != "ready":
+        return JSONResponse(
+            status_code=503,
+            content={"status": state["status"], "error": state.get("error", "")},
+        )
+    return ReadyResponse(status="ready", model_loaded=True, detector_loaded=True)
 
 
 def require_ready() -> None:
-	state = _get_ready_state()
-	if state["status"] != "ready":
-		raise HTTPException(status_code=503, detail="serviço facial ainda está carregando")
+    state = _get_ready_state()
+    if state["status"] != "ready":
+        raise HTTPException(status_code=503, detail="serviço facial ainda está carregando")
 
 
 @app.post("/v1/face/detect", response_model=DetectResponse, dependencies=[Depends(require_internal_secret), Depends(require_ready)])

@@ -1,11 +1,11 @@
 import { FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { FacialVerificationModal } from "../../components/facial/FacialVerificationModal";
-import { Alert, Button, Card, Input } from "../../components/ui";
+import { Alert, Button, Card, Input, InstitutionalEmailInput, PasswordInput, PasswordRequirements } from "../../components/ui";
 import { AuthLayout } from "../../layouts/AuthLayout";
-import { registerFace, registerStart, verifyRegistrationEmail } from "../../lib/api";
+import { registerFace, registerStart, resendRegistrationEmail, verifyRegistrationEmail } from "../../lib/api";
 import { messages } from "../../lib/copy";
-import { cpfIsValid, formatBRPhone, formatCPF, phoneIsValid } from "../../lib/validation";
+import { buildMemberEmail, cpfIsValid, emailIsValid, emailLocalPartError, formatBRPhone, formatCPF, normalizeEmailLocalPart, passwordMeetsMinimum, passwordStrengthMessage, phoneIsValid } from "../../lib/validation";
 
 type RegisterForm = {
   full_name: string;
@@ -42,10 +42,6 @@ function hasFullName(value: string) {
   return value.trim().length >= 5 && value.trim().split(/\s+/).length >= 2;
 }
 
-function emailIsValid(value: string) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
-}
-
 export function RegisterPage() {
   const [formStep, setFormStep] = useState<1 | 2>(1);
   const [phase, setPhase] = useState<Phase>("form");
@@ -56,6 +52,8 @@ export function RegisterPage() {
   const [form, setForm] = useState<RegisterForm>(initialForm);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [loading, setLoading] = useState(false);
+  const [resendingCode, setResendingCode] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   function update<K extends keyof RegisterForm>(key: K, value: RegisterForm[K]) {
@@ -69,9 +67,12 @@ export function RegisterPage() {
     if (!form.birth_date) errors.birth_date = "Informe a data de nascimento.";
     if (!cpfIsValid(form.cpf)) errors.cpf = "CPF inválido.";
     if (!phoneIsValid(form.phone)) errors.phone = "Telefone inválido.";
-    if (!emailIsValid(form.email)) errors.email = "Email inválido.";
+    const emailError = emailLocalPartError(form.email);
+    if (emailError) errors.email = emailError;
     if (!form.password) errors.password = "Informe a senha.";
-    if (form.password !== form.password_confirmation) errors.password_confirmation = "As senhas não conferem.";
+    if (form.password && !passwordMeetsMinimum(form.password)) errors.password = passwordStrengthMessage(form.password) ?? "A senha não atende aos requisitos.";
+    if (!form.password_confirmation) errors.password_confirmation = "Confirme sua senha.";
+    if (form.password_confirmation && form.password !== form.password_confirmation) errors.password_confirmation = "As senhas não coincidem.";
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
   }
@@ -89,6 +90,7 @@ export function RegisterPage() {
   function continueToResponsible(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    setNotice(null);
     if (validateUserStep()) setFormStep(2);
   }
 
@@ -98,13 +100,14 @@ export function RegisterPage() {
     if (!validateResponsibleStep()) return;
     setLoading(true);
     try {
-      const result = await registerStart(form);
+      const result = await registerStart({ ...form, email: buildMemberEmail(form.email) });
       setToken(result.registration_token);
       setRegistrationId(result.registration_id);
       setPhase("face");
       setFaceOpen(true);
+      setNotice("Enviamos um código de verificação para seu e-mail.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Falha no cadastro");
+      setError(err instanceof Error ? err.message : "Não foi possível concluir o cadastro. Verifique os dados e tente novamente.");
     } finally {
       setLoading(false);
     }
@@ -124,9 +127,23 @@ export function RegisterPage() {
       await verifyRegistrationEmail({ registration_token: token, code });
       setPhase("done");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Código inválido");
+      setError(err instanceof Error ? err.message : "Código inválido ou expirado.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function resendCode() {
+    setResendingCode(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await resendRegistrationEmail({ registration_token: token });
+      setNotice("Um novo código foi enviado para seu e-mail.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível enviar o código agora. Verifique os dados e tente novamente.");
+    } finally {
+      setResendingCode(false);
     }
   }
 
@@ -139,27 +156,54 @@ export function RegisterPage() {
         {registrationId && phase !== "form" ? <p className="subtitle">Solicitação {registrationId.slice(0, 8)}</p> : null}
 
         {phase === "form" && formStep === 1 ? (
-          <form className="form-stack two-col" onSubmit={continueToResponsible}>
-            <Input label="Nome completo" value={form.full_name} onChange={(e) => update("full_name", e.target.value)} error={fieldErrors.full_name} required />
-            <Input label="Data de nascimento" type="date" value={form.birth_date} onChange={(e) => update("birth_date", e.target.value)} error={fieldErrors.birth_date} required />
-            <Input label="CPF" value={form.cpf} onChange={(e) => update("cpf", formatCPF(e.target.value))} error={fieldErrors.cpf} required />
-            <Input label="Telefone" value={form.phone} onChange={(e) => update("phone", formatBRPhone(e.target.value))} placeholder="(11) 99999-9999" error={fieldErrors.phone} required />
-            <Input label="Email" type="email" value={form.email} onChange={(e) => update("email", e.target.value)} error={fieldErrors.email} required />
-            <Input label="Senha" type="password" value={form.password} onChange={(e) => update("password", e.target.value)} error={fieldErrors.password} required />
-            <Input label="Confirmar senha" type="password" value={form.password_confirmation} onChange={(e) => update("password_confirmation", e.target.value)} error={fieldErrors.password_confirmation} required />
-            <div className="action-row"><Button>Continuar</Button></div>
+          <form className="form-stack" onSubmit={continueToResponsible}>
+            <div className="auth-stepper" aria-label="Etapas do cadastro">
+              <span className="is-active">1. Dados do usuário</span>
+              <span>2. Responsável</span>
+            </div>
+            <section className="auth-section">
+              <h3>Dados do usuário</h3>
+              <div className="form-stack two-col">
+                <Input label="Nome completo" value={form.full_name} onChange={(e) => update("full_name", e.target.value)} error={fieldErrors.full_name} required />
+                <Input label="Data de nascimento" type="date" value={form.birth_date} onChange={(e) => update("birth_date", e.target.value)} error={fieldErrors.birth_date} required />
+                <Input label="CPF" value={form.cpf} onChange={(e) => update("cpf", formatCPF(e.target.value))} error={fieldErrors.cpf} required />
+                <Input label="Telefone" value={form.phone} onChange={(e) => update("phone", formatBRPhone(e.target.value))} placeholder="(11) 99999-9999" error={fieldErrors.phone} required />
+              </div>
+            </section>
+            <section className="auth-section">
+              <h3>E-mail institucional</h3>
+              <InstitutionalEmailInput label="Usuário institucional" value={form.email} onChange={(e) => update("email", normalizeEmailLocalPart(e.target.value))} placeholder="Usuário de E-mail" error={fieldErrors.email} required />
+            </section>
+            <section className="auth-section">
+              <h3>Senha de acesso</h3>
+              <div className="form-stack two-col">
+                <PasswordInput label="Senha" value={form.password} onChange={(e) => update("password", e.target.value)} placeholder="Crie uma senha segura" autoComplete="new-password" error={fieldErrors.password} required />
+                <PasswordInput label="Confirmar senha" value={form.password_confirmation} onChange={(e) => update("password_confirmation", e.target.value)} placeholder="Repita a senha" autoComplete="new-password" error={fieldErrors.password_confirmation} required />
+                <div className="full-span"><PasswordRequirements password={form.password} /></div>
+              </div>
+            </section>
+            <div className="action-row"><Button size="lg">Continuar</Button></div>
           </form>
         ) : null}
 
         {phase === "form" && formStep === 2 ? (
-          <form className="form-stack two-col" onSubmit={start}>
-            <Input label="Nome completo do responsável" value={form.responsibleFullName} onChange={(e) => update("responsibleFullName", e.target.value)} error={fieldErrors.responsibleFullName} required />
-            <Input label="Email do responsável" type="email" value={form.responsibleEmail} onChange={(e) => update("responsibleEmail", e.target.value)} error={fieldErrors.responsibleEmail} required />
-            <Input label="CPF do responsável" value={form.responsibleCPF} onChange={(e) => update("responsibleCPF", formatCPF(e.target.value))} error={fieldErrors.responsibleCPF} required />
-            <Input label="Telefone do responsável" value={form.responsiblePhone} onChange={(e) => update("responsiblePhone", formatBRPhone(e.target.value))} placeholder="(11) 99999-9999" error={fieldErrors.responsiblePhone} required />
+          <form className="form-stack" onSubmit={start}>
+            <div className="auth-stepper" aria-label="Etapas do cadastro">
+              <span>1. Dados do usuário</span>
+              <span className="is-active">2. Responsável</span>
+            </div>
+            <section className="auth-section">
+              <h3>Dados do responsável</h3>
+              <div className="form-stack two-col">
+                <Input label="Nome completo do responsável" value={form.responsibleFullName} onChange={(e) => update("responsibleFullName", e.target.value)} error={fieldErrors.responsibleFullName} required />
+                <Input label="Email do responsável" type="email" value={form.responsibleEmail} onChange={(e) => update("responsibleEmail", e.target.value)} error={fieldErrors.responsibleEmail} required />
+                <Input label="CPF do responsável" value={form.responsibleCPF} onChange={(e) => update("responsibleCPF", formatCPF(e.target.value))} error={fieldErrors.responsibleCPF} required />
+                <Input label="Telefone do responsável" value={form.responsiblePhone} onChange={(e) => update("responsiblePhone", formatBRPhone(e.target.value))} placeholder="(11) 99999-9999" error={fieldErrors.responsiblePhone} required />
+              </div>
+            </section>
             <div className="action-row">
               <Button type="button" variant="outline" onClick={() => setFormStep(1)}>Voltar</Button>
-              <Button loading={loading}>Enviar cadastro</Button>
+              <Button size="lg" loading={loading}>Enviar cadastro</Button>
             </div>
           </form>
         ) : null}
@@ -172,12 +216,16 @@ export function RegisterPage() {
         ) : null}
         {phase === "email" ? (
           <form className="form-stack" onSubmit={verify}>
-            <p>Digite o código de 6 dígitos enviado para {form.email}. Em desenvolvimento, veja o log do backend.</p>
+            <p>Enviamos um código de verificação para {buildMemberEmail(form.email)}. Digite o código recebido para continuar.</p>
             <Input label="Código" value={code} onChange={(e) => setCode(e.target.value)} maxLength={6} required />
-            <Button loading={loading}>Confirmar email</Button>
+            <div className="action-row">
+              <Button loading={loading}>Confirmar email</Button>
+              <Button type="button" variant="outline" loading={resendingCode} onClick={resendCode}>Reenviar código</Button>
+            </div>
           </form>
         ) : null}
         {phase === "done" ? <Alert tone="success">{messages.registrationSent}</Alert> : null}
+        {notice ? <Alert tone="success">{notice}</Alert> : null}
         {error ? <Alert tone="danger">{error}</Alert> : null}
         <div className="auth-links"><Link to="/login">Voltar ao login</Link></div>
       </Card>

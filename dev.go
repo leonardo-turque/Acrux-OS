@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -49,14 +50,33 @@ type postgresTarget struct {
 }
 
 const (
-	postgresContainerName = "sirius_os_postgres"
-	postgresVolumeName    = "sirius_os_postgres_data"
+	postgresContainerName       = "acrux_os_postgres"
+	postgresVolumeName          = "acrux_os_postgres_data"
+	legacyPostgresContainerName = "acrux_legacy_postgres"
+	legacyPostgresVolumeName    = "acrux_legacy_postgres_data"
+	facialContainerName         = "acrux_os_facial_service"
+	launcherPIDFileName         = ".acrux-dev.pid"
 )
 
+var knownAcruxContainers = []string{
+	"acrux_os_frontend",
+	"acrux_os_backend",
+	"acrux_os_facial",
+	"acrux_os_facial_service",
+	"acrux_os_postgres",
+	"acrux_os_secrets_init",
+	"acrux_legacy_postgres",
+}
+
 var envDefaults = []envDefault{
-	{key: "ADMIN_EMAIL", value: "admin@sirius.local"},
+	{key: "FRONTEND_HTTP_PORT", value: "80"},
+	{key: "BACKEND_READ_TIMEOUT", value: "30s"},
+	{key: "BACKEND_WRITE_TIMEOUT", value: "180s"},
+	{key: "BACKEND_IDLE_TIMEOUT", value: "120s"},
+	{key: "ADMIN_EMAIL", value: "admin@robocep.com.br"},
 	{key: "ADMIN_PASSWORD", value: "admin123"},
 	{key: "ADMIN_SESSION_SECRET", value: "dev_admin_session_secret"},
+	{key: "COMPOSE_UPLOAD_DIR", value: "/var/lib/acrux-os/uploads"},
 	{key: "FACIAL_API_HOST", value: "127.0.0.1"},
 	{key: "FACIAL_API_PORT", value: "8090"},
 	{key: "FACIAL_API_URL", value: "http://127.0.0.1:8090"},
@@ -66,16 +86,20 @@ var envDefaults = []envDefault{
 	{key: "FACIAL_API_STARTUP_TIMEOUT_SECONDS", value: "180"},
 	{key: "FACIAL_MODEL", value: "ArcFace"},
 	{key: "FACIAL_DETECTOR_BACKEND", value: "retinaface"},
+	{key: "FACIAL_FALLBACK_DETECTOR_BACKEND", value: "opencv"},
 	{key: "FACIAL_DISTANCE_METRIC", value: "cosine"},
 	{key: "FACIAL_VERIFY_THRESHOLD", value: "0.68"},
+	{key: "FACIAL_MIN_LAPLACIAN_VARIANCE", value: "35"},
 	{key: "FACIAL_IDENTIFICATION_THRESHOLD", value: "0.55"},
 	{key: "FACIAL_IDENTIFICATION_MARGIN", value: "0.08"},
+	{key: "TF_CPP_MIN_LOG_LEVEL", value: "2"},
 	{key: "SMTP_HOST", value: ""},
 	{key: "SMTP_PORT", value: "587"},
+	{key: "SMTP_TIMEOUT", value: "10s"},
 	{key: "SMTP_USERNAME", value: ""},
 	{key: "SMTP_PASSWORD", value: ""},
-	{key: "SMTP_FROM_EMAIL", value: "no-reply@sirius.local"},
-	{key: "SMTP_FROM_NAME", value: "Sirius OS"},
+	{key: "SMTP_FROM_EMAIL", value: "no-reply@robocep.com.br"},
+	{key: "SMTP_FROM_NAME", value: "Acrux OS"},
 	{key: "SMTP_USE_TLS", value: "true"},
 	{key: "EMAIL_DEV_MODE", value: "true"},
 	{key: "EMAIL_CODE_TTL_MINUTES", value: "15"},
@@ -86,7 +110,7 @@ func main() {
 	confirmResetDB := flag.Bool("yes-i-know-this-deletes-local-data", false, "confirma reset destrutivo do banco/volume local gerenciado pelo launcher")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Uso: go run dev.go [--reset-db --yes-i-know-this-deletes-local-data]\n\n")
-		fmt.Fprintln(flag.CommandLine.Output(), "Prepara .env, PostgreSQL, Facial API containerizada, backend e frontend do Sirius OS.")
+		fmt.Fprintln(flag.CommandLine.Output(), "Prepara .env, PostgreSQL, Facial API containerizada, backend e frontend do Acrux OS.")
 		fmt.Fprintln(flag.CommandLine.Output(), "")
 		fmt.Fprintln(flag.CommandLine.Output(), "  --reset-db                               apaga o PostgreSQL local de desenvolvimento antes de reiniciar o sistema")
 		fmt.Fprintln(flag.CommandLine.Output(), "  --yes-i-know-this-deletes-local-data     confirmação obrigatória para --reset-db")
@@ -110,6 +134,7 @@ func main() {
 	if err := ensureEnv(root); err != nil {
 		exitf("falha ao preparar .env: %v", err)
 	}
+	env := withProcessEnv(readEnv(filepath.Join(root, ".env")))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -128,11 +153,14 @@ func main() {
 		exitf("%v", err)
 	}
 
-	if err := stopOldSiriusProcesses(ctx, containers); err != nil {
+	if err := stopOldAcruxProcesses(ctx, root, env, containers); err != nil {
 		exitf("falha ao encerrar processos antigos: %v", err)
 	}
+	if err := registerLauncherPID(root); err != nil {
+		exitf("falha ao registrar launcher atual: %v", err)
+	}
+	defer cleanupLauncherPID(root, os.Getpid())
 
-	env := withProcessEnv(readEnv(filepath.Join(root, ".env")))
 	if *resetDB {
 		if err := resetDevDatabase(ctx, env, containers); err != nil {
 			exitf("falha ao resetar banco de desenvolvimento: %v", err)
@@ -159,17 +187,17 @@ func main() {
 
 	errCh := make(chan error, 3)
 	var wg sync.WaitGroup
-	_ = removeContainer(ctx, containers, "sirius_os_facial_service")
-	if err := ensureVolume(ctx, "facial", root, containers, "sirius_os_deepface_weights"); err != nil {
+	_ = removeContainer(ctx, containers, facialContainerName)
+	if err := ensureVolume(ctx, "facial", root, containers, "acrux_os_deepface_weights"); err != nil {
 		exitf("falha ao criar volume de modelos DeepFace: %v", err)
 	}
 	startProcessCommand(runCtx, &wg, errCh, "facial", root, containers.command,
 		"run", "--rm",
-		"--name", "sirius_os_facial_service",
+		"--name", facialContainerName,
 		"--env-file", ".env",
 		"-p", "127.0.0.1:8090:8090",
-		"-v", "sirius_os_deepface_weights:/home/sirius/.deepface",
-		"sirius-os-facial-service",
+		"-v", "acrux_os_deepface_weights:/home/acrux/.deepface",
+		"acrux-os-facial-service",
 	)
 
 	facialBaseURL := envValue(env, "FACIAL_API_URL", "http://127.0.0.1:8090")
@@ -177,6 +205,7 @@ func main() {
 	if err := waitForHTTP(runCtx, facialHealthURL, 90*time.Second); err != nil {
 		cancel()
 		wg.Wait()
+		_ = removeContainer(context.Background(), containers, facialContainerName)
 		exitf("Facial API nao respondeu em %s: %v", facialHealthURL, err)
 	}
 	startupTimeout := time.Duration(envInt(env, "FACIAL_API_STARTUP_TIMEOUT_SECONDS", 180)) * time.Second
@@ -184,6 +213,7 @@ func main() {
 	if err := waitForHTTP(runCtx, facialBaseURL+"/ready", startupTimeout); err != nil {
 		cancel()
 		wg.Wait()
+		_ = removeContainer(context.Background(), containers, facialContainerName)
 		exitf("Facial API nao ficou ready em %s. Na primeira execução, o download dos modelos pode demorar. Erro: %v", startupTimeout, err)
 	}
 
@@ -196,6 +226,7 @@ func main() {
 	if err := waitForHTTPOrProcess(runCtx, backendURL+"/health", 45*time.Second, errCh); err != nil {
 		cancel()
 		wg.Wait()
+		_ = removeContainer(context.Background(), containers, facialContainerName)
 		exitf("backend não ficou disponível em %s: %v", backendURL, err)
 	}
 
@@ -203,6 +234,7 @@ func main() {
 	if err := waitForHTTPOrProcess(runCtx, frontendURL, 45*time.Second, errCh); err != nil {
 		cancel()
 		wg.Wait()
+		_ = removeContainer(context.Background(), containers, facialContainerName)
 		exitf("frontend não ficou disponível em %s: %v", frontendURL, err)
 	}
 
@@ -222,7 +254,7 @@ func main() {
 	}
 
 	wg.Wait()
-	_ = removeContainer(context.Background(), containers, "sirius_os_facial_service")
+	_ = removeContainer(context.Background(), containers, facialContainerName)
 }
 
 func ensureProjectRoot(root string) error {
@@ -423,12 +455,128 @@ func isUnsupportedDeepFacePython(version string) bool {
 	return strings.Contains(version, "Python 3.13") || strings.Contains(version, "Python 3.14")
 }
 
-func stopOldSiriusProcesses(ctx context.Context, containers containerRuntime) error {
-	for _, port := range []string{"8080", "5173", "8090"} {
+func stopOldAcruxProcesses(ctx context.Context, root string, env map[string]string, containers containerRuntime) error {
+	if err := stopPreviousLauncher(root); err != nil {
+		return err
+	}
+	for _, name := range knownAcruxContainers {
+		_ = removeContainer(ctx, containers, name)
+	}
+	for _, port := range acruxRuntimePorts(env) {
 		killPortListeners(ctx, port)
 	}
-	_ = removeContainer(ctx, containers, "sirius_os_facial_service")
 	time.Sleep(500 * time.Millisecond)
+	return nil
+}
+
+func acruxRuntimePorts(env map[string]string) []string {
+	ports := []string{"8080", "5173", "8090"}
+	for _, key := range []string{"API_PORT", "BACKEND_PORT", "FRONTEND_PORT", "FACIAL_API_PORT"} {
+		if port := strings.TrimSpace(env[key]); port != "" {
+			ports = append(ports, port)
+		}
+	}
+	seen := make(map[string]struct{}, len(ports))
+	unique := make([]string, 0, len(ports))
+	for _, port := range ports {
+		if _, ok := seen[port]; ok {
+			continue
+		}
+		seen[port] = struct{}{}
+		unique = append(unique, port)
+	}
+	return unique
+}
+
+func registerLauncherPID(root string) error {
+	return os.WriteFile(filepath.Join(root, launcherPIDFileName), []byte(strconv.Itoa(os.Getpid())+"\n"), 0600)
+}
+
+func cleanupLauncherPID(root string, pid int) {
+	path := filepath.Join(root, launcherPIDFileName)
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	if strings.TrimSpace(string(content)) != strconv.Itoa(pid) {
+		return
+	}
+	_ = os.Remove(path)
+}
+
+func stopPreviousLauncher(root string) error {
+	path := filepath.Join(root, launcherPIDFileName)
+	content, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("ler pid do launcher anterior: %w", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(content)))
+	if err != nil || pid <= 1 || pid == os.Getpid() {
+		_ = os.Remove(path)
+		return nil
+	}
+	if !processExists(pid) {
+		_ = os.Remove(path)
+		return nil
+	}
+	matches, err := processMatchesProjectRoot(pid, root)
+	if err != nil {
+		return fmt.Errorf("inspecionar launcher anterior %d: %w", pid, err)
+	}
+	if !matches {
+		_ = os.Remove(path)
+		return nil
+	}
+	if err := terminatePID(pid); err != nil {
+		return fmt.Errorf("encerrar launcher anterior %d: %w", pid, err)
+	}
+	_ = os.Remove(path)
+	return nil
+}
+
+func processExists(pid int) bool {
+	err := syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
+}
+
+func processMatchesProjectRoot(pid int, root string) (bool, error) {
+	cwd, err := os.Readlink(filepath.Join("/proc", strconv.Itoa(pid), "cwd"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		resolvedRoot = root
+	}
+	resolvedCWD, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		resolvedCWD = cwd
+	}
+	return resolvedCWD == resolvedRoot, nil
+}
+
+func terminatePID(pid int) error {
+	for _, signal := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
+		if err := syscall.Kill(pid, signal); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return err
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if !processExists(pid) {
+				return nil
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	if processExists(pid) {
+		return fmt.Errorf("processo %d continuou ativo após SIGTERM/SIGKILL", pid)
+	}
 	return nil
 }
 
@@ -485,7 +633,13 @@ func ensurePostgres(ctx context.Context, env map[string]string, containers conta
 		if containerExists(ctx, containers, target.container) {
 			return waitForManagedPostgresReady(ctx, target, containers, 45*time.Second)
 		}
-		return validateLocalPostgresIfPossible(ctx, target)
+		stoppedLegacy, err := stopLegacyPostgresForAcrux(ctx, target, containers)
+		if err != nil {
+			return err
+		}
+		if !stoppedLegacy {
+			return validateLocalPostgresIfPossible(ctx, target)
+		}
 	}
 	fmt.Printf("PostgreSQL não parece estar disponível em %s. Tentando iniciar via %s.\n", address, containers.name)
 
@@ -501,8 +655,8 @@ func ensurePostgres(ctx context.Context, env map[string]string, containers conta
 			"run", "-d",
 			"--name", target.container,
 			"--restart", "unless-stopped",
-			"--label", "sirius.os.project=Sirius OS",
-			"--label", "sirius.os.service=postgres",
+			"--label", "acrux.os.project=Acrux OS",
+			"--label", "acrux.os.service=postgres",
 			"-e", "POSTGRES_DB=" + target.database,
 			"-e", "POSTGRES_USER=" + target.user,
 			"-e", "POSTGRES_PASSWORD=" + target.password,
@@ -516,6 +670,63 @@ func ensurePostgres(ctx context.Context, env map[string]string, containers conta
 	}
 
 	return waitForManagedPostgresReady(ctx, target, containers, 45*time.Second)
+}
+
+func stopLegacyPostgresForAcrux(ctx context.Context, target postgresTarget, containers containerRuntime) (bool, error) {
+	if !containerExists(ctx, containers, legacyPostgresContainerName) {
+		return false, nil
+	}
+	legacy := postgresTarget{container: legacyPostgresContainerName, volume: legacyPostgresVolumeName}
+	if err := validateManagedPostgresContainer(ctx, containers, legacy); err != nil {
+		return false, fmt.Errorf("porta %s ocupada e container legado %s não passou na validação: %w", postgresAddress(target), legacyPostgresContainerName, err)
+	}
+	publishesPort, err := containerPublishesPort(ctx, containers, legacyPostgresContainerName, "5432/tcp", target.port)
+	if err != nil {
+		return false, fmt.Errorf("não foi possível inspecionar portas de %s: %w", legacyPostgresContainerName, err)
+	}
+	if !publishesPort {
+		return false, nil
+	}
+	running, err := commandOutputCommand(ctx, containers.command, "inspect", "-f", "{{.State.Running}}", legacyPostgresContainerName)
+	if err != nil {
+		return false, fmt.Errorf("não foi possível inspecionar estado de %s: %w", legacyPostgresContainerName, err)
+	}
+	if strings.TrimSpace(running) != "true" {
+		return false, nil
+	}
+	fmt.Printf("[postgres] container legado %s ocupa %s; parando sem remover dados.\n", legacyPostgresContainerName, postgresAddress(target))
+	fmt.Printf("[postgres] volume legado %s será preservado.\n", legacyPostgresVolumeName)
+	if err := runStepCommand(ctx, "postgres", ".", containers.command, "stop", legacyPostgresContainerName); err != nil {
+		return false, fmt.Errorf("%s stop %s falhou: %w", containers.name, legacyPostgresContainerName, err)
+	}
+	time.Sleep(800 * time.Millisecond)
+	if tcpAvailable(postgresAddress(target), time.Second) {
+		return false, fmt.Errorf("porta %s continua ocupada após parar %s", postgresAddress(target), legacyPostgresContainerName)
+	}
+	return true, nil
+}
+
+func containerPublishesPort(ctx context.Context, containers containerRuntime, name, containerPort, hostPort string) (bool, error) {
+	raw, err := commandOutputCommand(ctx, containers.command, "inspect", "-f", "{{json .HostConfig.PortBindings}}", name)
+	if err != nil {
+		return false, err
+	}
+	return portBindingsPublish(raw, containerPort, hostPort)
+}
+
+func portBindingsPublish(raw, containerPort, hostPort string) (bool, error) {
+	var bindings map[string][]struct {
+		HostPort string
+	}
+	if err := json.Unmarshal([]byte(raw), &bindings); err != nil {
+		return false, fmt.Errorf("resposta inválida ao inspecionar portas: %w", err)
+	}
+	for _, binding := range bindings[containerPort] {
+		if binding.HostPort == hostPort {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func ensureFrontendDependencies(ctx context.Context, root string, npm commandSpec) error {
@@ -556,7 +767,7 @@ func removeContainer(ctx context.Context, containers containerRuntime, name stri
 }
 
 func buildFacialContainer(ctx context.Context, root string, containers containerRuntime) error {
-	return runStepCommand(ctx, "facial", root, containers.command, "build", "-t", "sirius-os-facial-service", "./facial-service")
+	return runStepCommand(ctx, "facial", root, containers.command, "build", "-t", "acrux-os-facial-service", "./facial-service")
 }
 
 func resetDevDatabase(ctx context.Context, env map[string]string, containers containerRuntime) error {
@@ -613,9 +824,9 @@ func postgresTargetFromEnv(env map[string]string) (postgresTarget, error) {
 	target := postgresTarget{
 		host:      envValue(env, "POSTGRES_HOST", "localhost"),
 		port:      envValue(env, "POSTGRES_PORT", "5432"),
-		database:  envValue(env, "POSTGRES_DB", "sirius_os"),
-		user:      envValue(env, "POSTGRES_USER", "sirius"),
-		password:  envValue(env, "POSTGRES_PASSWORD", "sirius_dev_password"),
+		database:  envValue(env, "POSTGRES_DB", "acrux_os"),
+		user:      envValue(env, "POSTGRES_USER", "acrux"),
+		password:  envValue(env, "POSTGRES_PASSWORD", "acrux_dev_password"),
 		sslMode:   envValue(env, "POSTGRES_SSLMODE", "disable"),
 		container: postgresContainerName,
 		volume:    postgresVolumeName,
@@ -691,11 +902,11 @@ func validateDevResetTarget(target postgresTarget, env map[string]string) error 
 	if !isLoopbackHost(target.host) {
 		return fmt.Errorf("reset bloqueado: host %q não é local", target.host)
 	}
-	if target.database != "sirius_os" && !strings.HasPrefix(target.database, "sirius_os_") {
-		return fmt.Errorf("reset bloqueado: database %q não parece pertencer ao Sirius OS local", target.database)
+	if target.database != "acrux_os" && !strings.HasPrefix(target.database, "acrux_os_") {
+		return fmt.Errorf("reset bloqueado: database %q não parece pertencer ao Acrux OS local", target.database)
 	}
 	if target.container != postgresContainerName || target.volume != postgresVolumeName {
-		return fmt.Errorf("reset bloqueado: container/volume não correspondem aos nomes gerenciados pelo Sirius OS")
+		return fmt.Errorf("reset bloqueado: container/volume não correspondem aos nomes gerenciados pelo Acrux OS")
 	}
 	sslMode := strings.ToLower(target.sslMode)
 	if sslMode == "require" || sslMode == "verify-ca" || sslMode == "verify-full" {

@@ -16,7 +16,7 @@ var (
 	pwdUpperRegex   = regexp.MustCompile(`[A-Z]`)
 	pwdLowerRegex   = regexp.MustCompile(`[a-z]`)
 	pwdDigitRegex   = regexp.MustCompile(`[0-9]`)
-	pwdSymRegex     = regexp.MustCompile(`[^A-Za-z0-9]`)
+	pwdSymRegex     = regexp.MustCompile(`[!@#$%&*?_\-.+=]`)
 )
 
 type Argon2Config struct {
@@ -38,8 +38,8 @@ func DefaultArgon2Config() Argon2Config {
 }
 
 func ValidatePasswordStrength(password string) error {
-	if len(password) < 10 {
-		return fmt.Errorf("%w: mínimo de 10 caracteres", ErrWeakPassword)
+	if len(password) < 8 {
+		return fmt.Errorf("%w: mínimo de 8 caracteres", ErrWeakPassword)
 	}
 	if !pwdUpperRegex.MatchString(password) {
 		return fmt.Errorf("%w: falta letra maiúscula", ErrWeakPassword)

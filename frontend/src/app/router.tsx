@@ -1,42 +1,46 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AdminProtectedRoute } from "../components/AdminProtectedRoute";
 import { ManagerProtectedRoute } from "../components/ManagerProtectedRoute";
 import { ProtectedRoute } from "../components/ProtectedRoute";
-import { AdminAccessPage } from "../features/admin/AdminAccessPage";
-import { AdminPage } from "../features/admin/AdminPage";
-import { RegistrationDetailPage } from "../features/admin/RegistrationDetailPage";
-import { RegistrationsPage } from "../features/admin/RegistrationsPage";
-import { UsersPage } from "../features/admin/UsersPage";
-import { AttendancePage } from "../features/attendance/AttendancePage";
-import { ForgotPasswordPage } from "../features/auth/ForgotPasswordPage";
-import { LoginPage } from "../features/auth/LoginPage";
-import { RegisterPage } from "../features/auth/RegisterPage";
-import { ResetPasswordPage } from "../features/auth/ResetPasswordPage";
-import { VerifyEmailPage } from "../features/auth/VerifyEmailPage";
-import { CalendarPage } from "../features/calendar/CalendarPage";
-import { DashboardPage } from "../features/dashboard/DashboardPage";
-import { FaceLoginPage } from "../features/facial/FaceLoginPage";
-import { ManagerAdjustmentsPage } from "../features/manager/ManagerAdjustmentsPage";
-import { ManagerEventsPage } from "../features/manager/ManagerEventsPage";
-import { ManagerMembersPage } from "../features/manager/ManagerMembersPage";
-import { ReportsPage } from "../features/reports/ReportsPage";
-import { SettingsPage } from "../features/settings/SettingsPage";
 
-const protectedPage = (page: JSX.Element) => <ProtectedRoute>{page}</ProtectedRoute>;
-const adminPage = (page: JSX.Element) => <AdminProtectedRoute>{page}</AdminProtectedRoute>;
-const managerPage = (page: JSX.Element) => <ManagerProtectedRoute>{page}</ManagerProtectedRoute>;
+const AdminAccessPage = lazy(() => import("../features/admin/AdminAccessPage").then((module) => ({ default: module.AdminAccessPage })));
+const AdminPage = lazy(() => import("../features/admin/AdminPage").then((module) => ({ default: module.AdminPage })));
+const AdminSettingsPage = lazy(() => import("../features/admin/AdminSettingsPage").then((module) => ({ default: module.AdminSettingsPage })));
+const RegistrationDetailPage = lazy(() => import("../features/admin/RegistrationDetailPage").then((module) => ({ default: module.RegistrationDetailPage })));
+const RegistrationsPage = lazy(() => import("../features/admin/RegistrationsPage").then((module) => ({ default: module.RegistrationsPage })));
+const UsersPage = lazy(() => import("../features/admin/UsersPage").then((module) => ({ default: module.UsersPage })));
+const AttendancePage = lazy(() => import("../features/attendance/AttendancePage").then((module) => ({ default: module.AttendancePage })));
+const ForgotPasswordPage = lazy(() => import("../features/auth/ForgotPasswordPage").then((module) => ({ default: module.ForgotPasswordPage })));
+const LoginPage = lazy(() => import("../features/auth/LoginPage").then((module) => ({ default: module.LoginPage })));
+const RegisterPage = lazy(() => import("../features/auth/RegisterPage").then((module) => ({ default: module.RegisterPage })));
+const ResetPasswordPage = lazy(() => import("../features/auth/ResetPasswordPage").then((module) => ({ default: module.ResetPasswordPage })));
+const VerifyEmailPage = lazy(() => import("../features/auth/VerifyEmailPage").then((module) => ({ default: module.VerifyEmailPage })));
+const CalendarPage = lazy(() => import("../features/calendar/CalendarPage").then((module) => ({ default: module.CalendarPage })));
+const DashboardPage = lazy(() => import("../features/dashboard/DashboardPage").then((module) => ({ default: module.DashboardPage })));
+const FaceLoginPage = lazy(() => import("../features/facial/FaceLoginPage").then((module) => ({ default: module.FaceLoginPage })));
+const ManagerAdjustmentsPage = lazy(() => import("../features/manager/ManagerAdjustmentsPage").then((module) => ({ default: module.ManagerAdjustmentsPage })));
+const ManagerEventsPage = lazy(() => import("../features/manager/ManagerEventsPage").then((module) => ({ default: module.ManagerEventsPage })));
+const ManagerMembersPage = lazy(() => import("../features/manager/ManagerMembersPage").then((module) => ({ default: module.ManagerMembersPage })));
+const ReportsPage = lazy(() => import("../features/reports/ReportsPage").then((module) => ({ default: module.ReportsPage })));
+const SettingsPage = lazy(() => import("../features/settings/SettingsPage").then((module) => ({ default: module.SettingsPage })));
+
+const suspensePage = (page: JSX.Element) => <Suspense fallback={<div className="screen-center text-muted">Carregando página...</div>}>{page}</Suspense>;
+const protectedPage = (page: JSX.Element) => <ProtectedRoute>{suspensePage(page)}</ProtectedRoute>;
+const adminPage = (page: JSX.Element) => <AdminProtectedRoute>{suspensePage(page)}</AdminProtectedRoute>;
+const managerPage = (page: JSX.Element) => <ManagerProtectedRoute>{suspensePage(page)}</ManagerProtectedRoute>;
 
 export function AppRouter() {
   return <Routes>
     <Route path="/" element={<Navigate to="/login" replace />} />
-    <Route path="/login" element={<LoginPage />} />
-    <Route path="/login/face" element={<FaceLoginPage />} />
+    <Route path="/login" element={suspensePage(<LoginPage />)} />
+    <Route path="/login/face" element={suspensePage(<FaceLoginPage />)} />
     <Route path="/face-login" element={<Navigate to="/login/face" replace />} />
     <Route path="/admin/login" element={<Navigate to="/login" replace />} />
-    <Route path="/register" element={<RegisterPage />} />
-    <Route path="/verify-email" element={<VerifyEmailPage />} />
-    <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-    <Route path="/reset-password" element={<ResetPasswordPage />} />
+    <Route path="/register" element={suspensePage(<RegisterPage />)} />
+    <Route path="/verify-email" element={suspensePage(<VerifyEmailPage />)} />
+    <Route path="/forgot-password" element={suspensePage(<ForgotPasswordPage />)} />
+    <Route path="/reset-password" element={suspensePage(<ResetPasswordPage />)} />
     <Route path="/dashboard" element={protectedPage(<DashboardPage />)} />
     <Route path="/calendar" element={protectedPage(<CalendarPage />)} />
     <Route path="/attendance" element={protectedPage(<AttendancePage />)} />
@@ -58,6 +62,7 @@ export function AppRouter() {
     <Route path="/admin/adjustments" element={adminPage(<ManagerAdjustmentsPage />)} />
     <Route path="/admin/reports" element={adminPage(<ReportsPage />)} />
     <Route path="/admin/access" element={adminPage(<AdminAccessPage />)} />
+    <Route path="/admin/settings" element={adminPage(<AdminSettingsPage />)} />
     <Route path="*" element={<Navigate to="/login" replace />} />
   </Routes>;
 }

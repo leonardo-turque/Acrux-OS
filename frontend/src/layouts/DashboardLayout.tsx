@@ -1,12 +1,14 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
+import { CalendarDays, Clock3, LayoutDashboard, LogOut, Settings, Users, FileText, SlidersHorizontal } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Badge, Button } from "../components/ui";
+import { BrandMark } from "../components/ui/BrandMark";
 import { areaLabel } from "../lib/areas";
 import { useAuth, usePermissions } from "../lib/auth";
 import { userAreaNames } from "../lib/permissions";
 import { roleLabel } from "../lib/status";
 
-type NavItem = { to: string; label: string };
+type NavItem = { to: string; label: string; icon: typeof LayoutDashboard };
 
 function useMobileLayout() {
   const [mobile, setMobile] = useState(false);
@@ -27,16 +29,16 @@ function useDashboardShellData() {
   const location = useLocation();
   const areas = useMemo(() => userAreaNames(auth.user).map(areaLabel), [auth.user]);
   const links: NavItem[] = [
-    { to: "/dashboard", label: "Painel" },
-    { to: "/calendar", label: "Calendário" },
-    { to: "/attendance", label: "Ponto" },
-    { to: "/settings", label: "Configurações" },
+    { to: "/dashboard", label: "Painel", icon: LayoutDashboard },
+    { to: "/calendar", label: "Calendário", icon: CalendarDays },
+    { to: "/attendance", label: "Ponto", icon: Clock3 },
+    { to: "/settings", label: "Configurações", icon: Settings },
   ];
   const managerLinks: NavItem[] = permissions.isManager ? [
-    { to: "/manager/events", label: "Eventos" },
-    { to: "/manager/members", label: "Membros" },
-    { to: "/manager/adjustments", label: "Ajustes" },
-    { to: "/manager/reports", label: "Relatórios" },
+    { to: "/manager/events", label: "Eventos", icon: CalendarDays },
+    { to: "/manager/members", label: "Membros", icon: Users },
+    { to: "/manager/adjustments", label: "Ajustes", icon: SlidersHorizontal },
+    { to: "/manager/reports", label: "Relatórios", icon: FileText },
   ] : [];
 
   async function signOut() {
@@ -50,11 +52,15 @@ function useDashboardShellData() {
 function NavLinks({ items, activePath, onNavigate }: { items: NavItem[]; activePath: string; onNavigate?: () => void }) {
   return (
     <>
-      {items.map((item) => (
-        <Link key={item.to} className={activePath === item.to ? "is-active" : ""} to={item.to} onClick={onNavigate}>
-          {item.label}
-        </Link>
-      ))}
+      {items.map((item) => {
+        const Icon = item.icon;
+        return (
+          <Link key={item.to} className={activePath === item.to ? "is-active" : ""} to={item.to} onClick={onNavigate}>
+            <Icon size={18} aria-hidden="true" />
+            {item.label}
+          </Link>
+        );
+      })}
     </>
   );
 }
@@ -66,12 +72,12 @@ export function DesktopDashboardLayout({ children }: { children: ReactNode }) {
       <aside className="desktop-sidebar">
         <div>
           <div className="sidebar-brand">
-            <p className="eyebrow">Sirius OS</p>
-            <h2>Operações</h2>
-            <p>Presença, áreas e relatórios com permissão real.</p>
+            <BrandMark />
+            <h2>Minha operação</h2>
+            <p>Presença, eventos, áreas e dados de conta em uma rotina clara.</p>
           </div>
           <div className="sidebar-profile">
-            <strong>{auth.user?.full_name ?? "Conta Sirius"}</strong>
+            <strong>{auth.user?.full_name ?? "Conta Acrux"}</strong>
             <span>{roleLabel(permissions.isManager ? "manager" : "member")}</span>
           </div>
           <nav className="nav-link-grid" aria-label="Navegação principal">
@@ -84,7 +90,7 @@ export function DesktopDashboardLayout({ children }: { children: ReactNode }) {
           <div className="sidebar-badges">
             {areas.slice(0, 3).map((area) => <Badge key={area}>{area}</Badge>)}
           </div>
-          <Button variant="ghost" onClick={signOut}>Sair</Button>
+          <Button variant="ghost" onClick={signOut}><LogOut size={16} aria-hidden="true" />Sair</Button>
         </div>
       </aside>
       <section className="desktop-content">{children}</section>
@@ -100,7 +106,7 @@ export function MobileDashboardLayout({ children }: { children: ReactNode }) {
       <header className="mobile-topbar">
         <button className="mobile-menu-button" type="button" onClick={() => setOpen(true)}>Menu</button>
         <div>
-          <strong>{auth.user?.full_name ?? "Conta Sirius"}</strong>
+          <strong>{auth.user?.full_name ?? "Conta Acrux"}</strong>
           <p>{roleLabel(permissions.isManager ? "manager" : "member")}{areas[0] ? ` • ${areas[0]}` : ""}</p>
         </div>
       </header>
@@ -109,7 +115,7 @@ export function MobileDashboardLayout({ children }: { children: ReactNode }) {
           <button className="mobile-backdrop" aria-label="Fechar navegação" onClick={() => setOpen(false)} />
           <aside className="mobile-drawer">
             <div>
-              <p className="eyebrow">Sirius OS</p>
+              <BrandMark />
               <h2>Menu</h2>
               <nav className="nav-link-grid" aria-label="Navegação mobile">
                 <NavLinks items={links} activePath={location.pathname} onNavigate={() => setOpen(false)} />
@@ -117,7 +123,7 @@ export function MobileDashboardLayout({ children }: { children: ReactNode }) {
                 <NavLinks items={managerLinks} activePath={location.pathname} onNavigate={() => setOpen(false)} />
               </nav>
             </div>
-            <Button variant="ghost" onClick={signOut}>Sair</Button>
+            <Button variant="ghost" onClick={signOut}><LogOut size={16} aria-hidden="true" />Sair</Button>
           </aside>
         </>
       ) : null}
