@@ -9,9 +9,18 @@ function DefaultAuthHero() {
         <h1>Identidade segura para a operação RoboCEP.</h1>
       </div>
       <div className="auth-hero-metrics" aria-label="Recursos do sistema">
-        <div><strong>Facialess</strong><span>Login e ponto protegidos</span></div>
-        <div><strong>Gestão</strong><span>Áreas e permissões</span></div>
-        <div><strong>Operação</strong><span>Eventos e relatórios</span></div>
+        <div>
+          <strong>Facial</strong>
+          <span>Login e ponto protegidos</span>
+        </div>
+        <div>
+          <strong>Gestão</strong>
+          <span>Áreas e permissões</span>
+        </div>
+        <div>
+          <strong>Operação</strong>
+          <span>Eventos e relatórios</span>
+        </div>
       </div>
     </>
   );
@@ -28,7 +37,9 @@ export function AuthLayout({
 }) {
   return (
     <main className="auth-layout">
-      <section className={["auth-hero", heroClassName].filter(Boolean).join(" ")}>
+      <section
+        className={["auth-hero", heroClassName].filter(Boolean).join(" ")}
+      >
         {hero ?? <DefaultAuthHero />}
       </section>
       <section className="auth-panel-shell">{children}</section>
