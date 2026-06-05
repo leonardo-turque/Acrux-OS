@@ -9,7 +9,7 @@ function DefaultAuthHero() {
         <h1>Identidade segura para a operação RoboCEP.</h1>
       </div>
       <div className="auth-hero-metrics" aria-label="Recursos do sistema">
-        <div><strong>Facial</strong><span>Login e ponto protegidos</span></div>
+        <div><strong>Facialess</strong><span>Login e ponto protegidos</span></div>
         <div><strong>Gestão</strong><span>Áreas e permissões</span></div>
         <div><strong>Operação</strong><span>Eventos e relatórios</span></div>
       </div>
