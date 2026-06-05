@@ -4,7 +4,7 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-/opt/acrux-os}"
 BRANCH="${DEPLOY_BRANCH:-main}"
 REMOTE="${DEPLOY_REMOTE:-origin}"
-BACKEND_HEALTH_PATH="${BACKEND_HEALTH_PATH:-/health}"
+BACKEND_HEALTH_PATH="${BACKEND_HEALTH_PATH:-/ready}"
 FRONTEND_HEALTH_PATH="${FRONTEND_HEALTH_PATH:-/health}"
 HEALTH_TIMEOUT_SECONDS="${HEALTH_TIMEOUT_SECONDS:-180}"
 USE_BUILD_OVERLAY="${DEPLOY_USE_BUILD_OVERLAY:-true}"
@@ -109,7 +109,18 @@ fi
 detect_compose
 log "Using ${COMPOSE[*]} in $APP_DIR"
 
+env_snapshot=""
+cleanup() {
+  if [ -n "$env_snapshot" ]; then
+    rm -f "$env_snapshot"
+  fi
+}
+trap cleanup EXIT
+
 if [ -f .env ]; then
+  env_snapshot="$(mktemp)"
+  cp .env "$env_snapshot"
+  chmod 600 "$env_snapshot" || true
   backup=".env.backup.$(date +%Y%m%d-%H%M%S)"
   cp .env "$backup"
   chmod 600 "$backup" || true
@@ -130,6 +141,11 @@ else
 fi
 
 [ -f .env ] || fail ".env disappeared after git reset; aborting deploy"
+if ! cmp -s "$env_snapshot" .env; then
+  cp "$env_snapshot" .env
+  chmod 600 .env || true
+  log "Restored production .env after git reset"
+fi
 
 COMPOSE_FILES=(-f docker-compose.yml)
 if [ "$USE_BUILD_OVERLAY" = "true" ] && [ -f docker-compose.build.yml ]; then

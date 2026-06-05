@@ -49,7 +49,7 @@ APP_DIR=/opt/acrux-os
 VPS_SSH_KEY=<chave privada SSH exclusiva do deploy>
 ```
 
-O workflow [`.github/workflows/deploy-vps.yml`](../.github/workflows/deploy-vps.yml) roda somente em push para `main`, conecta via SSH e executa `scripts/deploy-vps.sh`.
+O workflow [`.github/workflows/deploy-vps.yml`](../.github/workflows/deploy-vps.yml) roda somente em push para `main`, conecta via SSH, cria backup do `.env` antes de qualquer reset, sincroniza `/opt/acrux-os` com `origin/main` e executa `scripts/deploy-vps.sh` sem repetir o reset.
 
 ## Chave SSH de deploy
 
@@ -103,6 +103,7 @@ O script [`scripts/deploy-vps.sh`](../scripts/deploy-vps.sh):
 
 - entra em `APP_DIR`, por padrao `/opt/acrux-os`;
 - faz backup do `.env` real;
+- restaura o `.env` real se algum reset alterar o arquivo;
 - executa `git fetch origin main`;
 - reseta arquivos versionados para `origin/main`;
 - preserva `.env`, volumes e paths persistentes;
@@ -150,7 +151,7 @@ Na VPS:
 ```bash
 cd /opt/acrux-os
 docker compose ps
-docker compose exec -T backend wget -qO- http://127.0.0.1:8080/health
+docker compose exec -T backend wget -qO- http://127.0.0.1:8080/ready
 curl -fsS http://127.0.0.1:${FRONTEND_HTTP_PORT:-80}/health
 ```
 

@@ -27,8 +27,29 @@ jobs:
               echo "APP_DIR secret is required" >&2
               exit 1
             fi
+            if [ "$APP_DIR" != "/opt/acrux-os" ]; then
+              echo "APP_DIR must be /opt/acrux-os" >&2
+              exit 1
+            fi
             cd "$APP_DIR"
+
+            test -f .env
+            env_snapshot="$(mktemp)"
+            trap 'rm -f "$env_snapshot"' EXIT
+            cp .env "$env_snapshot"
+            chmod 600 "$env_snapshot" || true
+            env_backup=".env.backup.$(date +%Y%m%d-%H%M%S)"
+            cp .env "$env_backup"
+            chmod 600 "$env_backup" || true
+
             git fetch origin main
             git checkout main 2>/dev/null || git checkout -B main
             git reset --hard origin/main
-            APP_DIR="$APP_DIR" bash scripts/deploy-vps.sh
+
+            test -f .env
+            if ! cmp -s "$env_snapshot" .env; then
+              cp "$env_snapshot" .env
+              chmod 600 .env || true
+            fi
+
+            APP_DIR="$APP_DIR" DEPLOY_SKIP_GIT=true bash scripts/deploy-vps.sh
