@@ -10,7 +10,7 @@ function DefaultAuthHero() {
       </div>
       <div className="auth-hero-metrics" aria-label="Recursos do sistema">
         <div>
-          <strong>Facial</strong>
+          <strong>Facia</strong>
           <span>Login e ponto protegidos</span>
         </div>
         <div>
