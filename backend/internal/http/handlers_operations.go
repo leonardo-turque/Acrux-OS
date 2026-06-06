@@ -5,7 +5,6 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -84,9 +83,6 @@ type adjustmentReviewRequest struct {
 type blockUserRequest struct {
 	Reason string `json:"reason"`
 	EndsAt string `json:"ends_at"`
-}
-type minimumHoursRequest struct {
-	MinimumHours float64 `json:"minimum_hours"`
 }
 type changeEmailStartRequest struct {
 	Email       string `json:"email"`
@@ -243,6 +239,10 @@ func (s *Server) areasMembers(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.requestPrincipal(r)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "autenticação inválida")
+		return
+	}
+	if !p.Admin {
+		writeError(w, http.StatusForbidden, "acesso negado")
 		return
 	}
 	items, err := s.ops.AreaMembers(r.Context(), p.ID, r.PathValue("id"), p.Admin)
@@ -784,29 +784,6 @@ func (s *Server) dashboardActivity(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, data)
 }
 
-func (s *Server) areaMemberMinimumHoursUpdate(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requestPrincipal(r)
-	if !ok {
-		writeError(w, http.StatusUnauthorized, "autenticação inválida")
-		return
-	}
-	var req minimumHoursRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "dados inválidos")
-		return
-	}
-	if req.MinimumHours < 0 || math.IsNaN(req.MinimumHours) || math.IsInf(req.MinimumHours, 0) {
-		writeError(w, http.StatusBadRequest, "mínimo inválido")
-		return
-	}
-	item, err := s.ops.UpsertMemberHourRequirement(r.Context(), p.ID, p.Admin, r.PathValue("id"), r.PathValue("userId"), req.MinimumHours)
-	if err != nil {
-		writeOperationError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, item)
-}
-
 func (s *Server) reportsExportCSV(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.requestPrincipal(r)
 	if !ok {
@@ -849,33 +826,6 @@ func (s *Server) reportsExportCSV(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writer.Flush()
-}
-
-func (s *Server) managerBlockUser(w http.ResponseWriter, r *http.Request) {
-	claims, _ := claimsFromContext(r.Context())
-	var req blockUserRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "dados inválidos")
-		return
-	}
-	endsAt, err := parseOptionalTime(req.EndsAt)
-	if err != nil || !endsAt.Valid {
-		writeError(w, http.StatusBadRequest, "bloqueio de gestor exige data final")
-		return
-	}
-	ok, err := s.ops.CanManageUser(r.Context(), claims.UserID, r.PathValue("id"))
-	if err != nil || !ok {
-		writeError(w, http.StatusForbidden, "acesso negado")
-		return
-	}
-	if err := s.ops.BlockUser(r.Context(), claims.UserID, r.PathValue("id"), req.Reason, endsAt); err != nil {
-		writeOperationError(w, err)
-		return
-	}
-	if user, err := s.users.FindUserByID(r.Context(), r.PathValue("id")); err == nil {
-		_ = s.emailer.SendAccountBlocked(r.Context(), user.Email, req.Reason)
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"message": "membro bloqueado temporariamente"})
 }
 
 func (s *Server) adminBlockUser(w http.ResponseWriter, r *http.Request) {

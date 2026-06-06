@@ -125,7 +125,6 @@ export type AttendanceActivity = { items: AttendanceActivityDay[]; total_hours: 
 export function listAreas() { return req<{ items: Area[] }>("/api/v1/areas"); }
 export function listManagedAreas() { return req<{ items: Area[] }>("/api/v1/managed-areas"); }
 export function listAreaMembers(areaId: string) { return req<{ items: User[] }>(`/api/v1/areas/${areaId}/members`); }
-export function updateMinimumHours(areaId: string, userId: string, minimumHours: number) { return req<User>(`/api/v1/areas/${areaId}/members/${userId}/minimum-hours`, { method: "PUT", body: JSON.stringify({ minimum_hours: minimumHours }) }); }
 export function listCalendarEvents(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<{ items: CalendarEvent[] }>(`/api/v1/calendar/events${qs ? `?${qs}` : ""}`); }
 export function createCalendarEvent(payload: { title: string; description?: string; area_id?: string; areaId?: string; event_type?: string; targetType?: "area" | "member"; targetUserId?: string; starts_at?: string; startsAt?: string; ends_at?: string; endsAt?: string; location?: string; meetingUrl?: string | null; assignee_ids?: string[] }) { return req<CalendarEvent>("/api/v1/calendar/events", { method: "POST", body: JSON.stringify(payload) }); }
 export function deleteCalendarEvent(id: string) { return req<{ message: string }>(`/api/v1/calendar/events/${id}`, { method: "DELETE" }); }
@@ -158,4 +157,3 @@ export function deleteUser(id: string) { return req<{ message: string }>(`/api/v
 export function changeEmailStart(payload: { email: string; image_base64: string }) { return req<{ message: string }>("/api/v1/account/change-email/start", { method: "POST", body: JSON.stringify(payload) }); }
 export function changeEmailVerify(payload: { email: string; code: string }) { return req<{ message: string }>("/api/v1/account/change-email/verify", { method: "POST", body: JSON.stringify(payload) }); }
 export function changePassword(payload: { password: string; password_confirmation: string; image_base64: string }) { return req<{ message: string }>("/api/v1/account/change-password", { method: "POST", body: JSON.stringify(payload) }); }
-export function managerBlockMember(id: string, payload: { reason: string; ends_at: string }) { return req<{ message: string }>(`/api/v1/manager/members/${id}/block`, { method: "POST", body: JSON.stringify(payload) }); }

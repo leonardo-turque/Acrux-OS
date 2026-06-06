@@ -5,7 +5,9 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"mime"
 	"net"
+	"net/mail"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -14,6 +16,48 @@ import (
 
 	"acrux-os/backend/internal/config"
 )
+
+func TestBuildMIMEMessageEncodesUTF8HeadersAndQuotedPrintableParts(t *testing.T) {
+	message, err := buildMIMEMessage(
+		"Acrux OS",
+		"no-reply@robocep.com.br",
+		"pessoa@example.com",
+		"Código de verificação - Acrux OS",
+		"Olá,\n\nSeu código é: 947762",
+		`<!doctype html><html><head><meta charset="UTF-8"></head><body>Olá</body></html>`,
+	)
+	if err != nil {
+		t.Fatalf("build message: %v", err)
+	}
+	raw := string(message)
+	parsed, err := mail.ReadMessage(strings.NewReader(raw))
+	if err != nil {
+		t.Fatalf("parse message: %v", err)
+	}
+	subject, err := new(mime.WordDecoder).DecodeHeader(parsed.Header.Get("Subject"))
+	if err != nil {
+		t.Fatalf("decode subject: %v", err)
+	}
+	if subject != "Código de verificação - Acrux OS" {
+		t.Fatalf("subject mismatch: got %q", subject)
+	}
+	if strings.Contains(raw, "Subject: Código") {
+		t.Fatal("expected UTF-8 subject to be MIME-word encoded, got raw accented subject header")
+	}
+	for _, want := range []string{
+		"MIME-Version: 1.0",
+		"Content-Type: multipart/alternative;",
+		"Content-Type: text/plain; charset=UTF-8",
+		"Content-Type: text/html; charset=UTF-8",
+		"Content-Transfer-Encoding: quoted-printable",
+		"Ol=C3=A1",
+		`<meta charset=3D"UTF-8">`,
+	} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("expected message to contain %q\n%s", want, raw)
+		}
+	}
+}
 
 func TestSMTPAttemptsUseProductionFallbackOrder(t *testing.T) {
 	svc := NewService(config.EmailConfig{

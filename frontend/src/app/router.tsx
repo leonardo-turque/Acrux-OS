@@ -21,7 +21,6 @@ const DashboardPage = lazy(() => import("../features/dashboard/DashboardPage").t
 const FaceLoginPage = lazy(() => import("../features/facial/FaceLoginPage").then((module) => ({ default: module.FaceLoginPage })));
 const ManagerAdjustmentsPage = lazy(() => import("../features/manager/ManagerAdjustmentsPage").then((module) => ({ default: module.ManagerAdjustmentsPage })));
 const ManagerEventsPage = lazy(() => import("../features/manager/ManagerEventsPage").then((module) => ({ default: module.ManagerEventsPage })));
-const ManagerMembersPage = lazy(() => import("../features/manager/ManagerMembersPage").then((module) => ({ default: module.ManagerMembersPage })));
 const ReportsPage = lazy(() => import("../features/reports/ReportsPage").then((module) => ({ default: module.ReportsPage })));
 const SettingsPage = lazy(() => import("../features/settings/SettingsPage").then((module) => ({ default: module.SettingsPage })));
 
@@ -47,7 +46,6 @@ export function AppRouter() {
     <Route path="/settings" element={protectedPage(<SettingsPage />)} />
     <Route path="/manager" element={<Navigate to="/manager/events" replace />} />
     <Route path="/manager/events" element={managerPage(<ManagerEventsPage />)} />
-    <Route path="/manager/members" element={managerPage(<ManagerMembersPage />)} />
     <Route path="/manager/calendar" element={managerPage(<CalendarPage />)} />
     <Route path="/manager/attendance" element={managerPage(<AttendancePage />)} />
     <Route path="/manager/adjustments" element={managerPage(<ManagerAdjustmentsPage />)} />

@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { CalendarDays, Clock3, LayoutDashboard, LogOut, Settings, Users, FileText, SlidersHorizontal } from "lucide-react";
+import { CalendarDays, Clock3, LayoutDashboard, LogOut, Settings, FileText, SlidersHorizontal } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Badge, Button } from "../components/ui";
 import { BrandMark } from "../components/ui/BrandMark";
@@ -36,7 +36,6 @@ function useDashboardShellData() {
   ];
   const managerLinks: NavItem[] = permissions.isManager ? [
     { to: "/manager/events", label: "Eventos", icon: CalendarDays },
-    { to: "/manager/members", label: "Membros", icon: Users },
     { to: "/manager/adjustments", label: "Ajustes", icon: SlidersHorizontal },
     { to: "/manager/reports", label: "Relatórios", icon: FileText },
   ] : [];

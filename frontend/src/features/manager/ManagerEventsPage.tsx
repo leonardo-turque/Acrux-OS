@@ -57,6 +57,7 @@ function minutesLabel(value?: number) {
 
 export function ManagerEventsPage() {
   const auth = useAuth();
+  const canTargetMembers = auth.kind === "admin";
   const [areas, setAreas] = useState<Area[]>([]);
   const [members, setMembers] = useState<User[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -81,7 +82,7 @@ export function ManagerEventsPage() {
   }
 
   async function loadMembers(nextArea = area) {
-    if (!nextArea) {
+    if (!canTargetMembers || !nextArea) {
       setMembers([]);
       setMember("");
       return;
@@ -104,7 +105,7 @@ export function ManagerEventsPage() {
       .catch((err) => setError(err instanceof Error ? err.message : "Falha ao carregar eventos"));
   }, []);
 
-  useEffect(() => { loadMembers().catch((err) => setError(err instanceof Error ? err.message : "Falha ao carregar membros")); }, [area]);
+  useEffect(() => { loadMembers().catch((err) => setError(err instanceof Error ? err.message : "Falha ao carregar membros")); }, [area, canTargetMembers]);
 
   const filteredParticipants = useMemo(() => {
     const participants = report?.participants ?? [];
@@ -129,7 +130,8 @@ export function ManagerEventsPage() {
       setError("Informe título, área, início e fim.");
       return;
     }
-    if (targetType === "member" && !member) {
+    const effectiveTargetType = canTargetMembers ? targetType : "area";
+    if (effectiveTargetType === "member" && !member) {
       setError("Selecione o membro do evento individual.");
       return;
     }
@@ -143,8 +145,8 @@ export function ManagerEventsPage() {
       title,
       description,
       areaId: area,
-      targetType,
-      targetUserId: targetType === "member" ? member : undefined,
+      targetType: effectiveTargetType,
+      targetUserId: effectiveTargetType === "member" ? member : undefined,
       startsAt: start.toISOString(),
       endsAt: end.toISOString(),
       location,
@@ -173,7 +175,7 @@ export function ManagerEventsPage() {
     setTitle(eventTitle(item));
     setDescription(get(item, "Description", "description") ?? "");
     setArea(get(item, "AreaID", "area_id") ?? "");
-    setTargetType(get(item, "TargetType", "target_type") === "member" ? "member" : "area");
+    setTargetType(canTargetMembers && get(item, "TargetType", "target_type") === "member" ? "member" : "area");
     setMember(get(item, "TargetUserID", "target_user_id") ?? "");
     setStartsAt(toDateTimeLocal(get(item, "StartsAt", "starts_at")));
     setEndsAt(toDateTimeLocal(get(item, "EndsAt", "ends_at")));
@@ -223,7 +225,11 @@ export function ManagerEventsPage() {
 
   return (
     <Layout>
-      <PageHeader eyebrow="Eventos da gestão" title="Eventos" subtitle="Crie eventos por área ou por membro e acompanhe comparecimento." />
+      <PageHeader
+        eyebrow="Eventos da gestão"
+        title="Eventos"
+        subtitle={canTargetMembers ? "Crie eventos por área ou por membro e acompanhe comparecimento." : "Crie eventos por área e acompanhe comparecimento."}
+      />
       {message ? <Alert tone="success">{message}</Alert> : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {areas.length === 0 ? <EmptyState title="Nenhuma área gerenciada" text="Você não possui áreas disponíveis para gestão de eventos." /> : (
@@ -234,11 +240,13 @@ export function ManagerEventsPage() {
               <Select label="Área" value={area} onChange={(e) => setArea(e.target.value)} required>
                 {areas.map((item) => <option key={areaId(item)} value={areaId(item)}>{areaLabel(get(item, "Slug", "slug") ?? get(item, "Name", "name"))}</option>)}
               </Select>
-              <Select label="Destino" value={targetType} onChange={(e) => setTargetType(e.target.value as "area" | "member")}>
-                <option value="area">Time inteiro</option>
-                <option value="member">Membro específico</option>
-              </Select>
-              {targetType === "member" ? (
+              {canTargetMembers ? (
+                <Select label="Destino" value={targetType} onChange={(e) => setTargetType(e.target.value as "area" | "member")}>
+                  <option value="area">Time inteiro</option>
+                  <option value="member">Membro específico</option>
+                </Select>
+              ) : null}
+              {canTargetMembers && targetType === "member" ? (
                 <Select label="Membro" value={member} onChange={(e) => setMember(e.target.value)} required>
                   {members.map((item) => <option key={userId(item)} value={userId(item)}>{item.full_name}</option>)}
                 </Select>
@@ -261,7 +269,7 @@ export function ManagerEventsPage() {
               {events.length === 0 ? <EmptyState title="Sem eventos" text="Eventos criados nas suas áreas aparecerão aqui." /> : events.map((item) => {
                 const id = eventId(item);
                 const status = get(item, "Status", "status") ?? "active";
-                const target = get(item, "TargetType", "target_type") === "member" ? "Membro específico" : "Time inteiro";
+                const target = canTargetMembers && get(item, "TargetType", "target_type") === "member" ? "Membro específico" : "Time inteiro";
                 return (
                   <Card key={id} className="manager-event-card">
                     <div>
