@@ -1,16 +1,15 @@
 import { PropsWithChildren } from "react";
 import { Navigate } from "react-router-dom";
-import { useAuth, usePermissions } from "../lib/auth";
+import { useAuth } from "../lib/auth";
 
 export function FinanceProtectedRoute({ children }: PropsWithChildren) {
   const auth = useAuth();
-  const permissions = usePermissions();
 
   if (auth.status === "loading") {
     return <div className="screen-center text-muted">Verificando acesso financeiro...</div>;
   }
-  if (permissions.canAccessAllAreas) {
+  if (auth.kind === "user" || auth.kind === "admin") {
     return <>{children}</>;
   }
-  return <Navigate to={auth.kind === "user" ? "/dashboard?forbidden=1" : "/login"} replace />;
+  return <Navigate to="/login" replace />;
 }

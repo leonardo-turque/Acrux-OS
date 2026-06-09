@@ -19,7 +19,7 @@ import {
   listFinancialTransactions,
   updateFinancialTransaction,
 } from "../../lib/api";
-import { useAuth } from "../../lib/auth";
+import { useAuth, usePermissions } from "../../lib/auth";
 import { statusLabel, statusTone } from "../../lib/status";
 
 const paymentMethods = [
@@ -116,7 +116,9 @@ function buildParams(filters: Record<string, string>) {
 
 export function FinancePage() {
   const auth = useAuth();
+  const permissions = usePermissions();
   const Layout = auth.kind === "admin" ? AdminLayout : DashboardLayout;
+  const canManageFinance = permissions.canAccessAllAreas;
   const [items, setItems] = useState<FinancialTransaction[]>([]);
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
   const [monthlySummary, setMonthlySummary] = useState<FinancialSummary | null>(null);
@@ -165,6 +167,10 @@ export function FinancePage() {
   useEffect(() => { load(); }, [params]);
 
   function openCreate() {
+    if (!canManageFinance) {
+      setError("Apenas Admin ou membros da área Gestão podem administrar registros financeiros.");
+      return;
+    }
     setEditing(null);
     setForm(emptyForm());
     setFormOpen(true);
@@ -172,6 +178,10 @@ export function FinancePage() {
   }
 
   function openEdit(item: FinancialTransaction) {
+    if (!canManageFinance) {
+      setError("Apenas Admin ou membros da área Gestão podem administrar registros financeiros.");
+      return;
+    }
     setEditing(item);
     setForm({
       type: item.type,
@@ -217,6 +227,10 @@ export function FinancePage() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    if (!canManageFinance) {
+      setError("Apenas Admin ou membros da área Gestão podem administrar registros financeiros.");
+      return;
+    }
     const payload = payloadFromForm();
     if (!payload) return;
     if (editing) {
@@ -232,6 +246,10 @@ export function FinancePage() {
   }
 
   async function cancel(item: FinancialTransaction) {
+    if (!canManageFinance) {
+      setError("Apenas Admin ou membros da área Gestão podem administrar registros financeiros.");
+      return;
+    }
     if (!window.confirm("Cancelar esta movimentação financeira?")) return;
     await cancelFinancialTransaction(item.id);
     setMessage("Movimentação cancelada.");
@@ -252,8 +270,9 @@ export function FinancePage() {
         eyebrow="Financeiro"
         title="Caixa e movimentações"
         subtitle="Entradas, saídas, filtros, relatórios e histórico financeiro da equipe."
-        action={<><a href={financialExportURL(params)}><Button variant="outline">Exportar CSV</Button></a><Button onClick={openCreate}>Nova movimentação</Button></>}
+        action={<><a href={financialExportURL(params)}><Button variant="outline">Exportar CSV</Button></a>{canManageFinance ? <Button onClick={openCreate}>Nova movimentação</Button> : null}</>}
       />
+      {!canManageFinance ? <Alert tone="info">Consulta de transparência: você pode visualizar o financeiro, mas apenas Admin ou a área Gestão administra os registros.</Alert> : null}
       {message ? <Alert tone="success">{message}</Alert> : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
@@ -342,7 +361,7 @@ export function FinancePage() {
         <h3>Últimas movimentações</h3>
         <div className="table-list">
           {loading ? <p className="text-muted">Carregando movimentações...</p> : null}
-          {!loading && items.length === 0 ? <EmptyState title="Nenhuma movimentação" text="Crie a primeira entrada ou saída para iniciar o controle financeiro." action={<Button onClick={openCreate}>Nova movimentação</Button>} /> : items.map((item) => (
+          {!loading && items.length === 0 ? <EmptyState title="Nenhuma movimentação" text={canManageFinance ? "Crie a primeira entrada ou saída para iniciar o controle financeiro." : "Movimentações financeiras aparecerão aqui quando a área Gestão registrar entradas ou saídas."} action={canManageFinance ? <Button onClick={openCreate}>Nova movimentação</Button> : undefined} /> : items.map((item) => (
             <button type="button" className="table-row clickable-row finance-row" key={item.id} onClick={() => setDetails(item)}>
               <span><strong>{item.description}</strong><small>{formatDate(item.date)}</small></span>
               <span>{item.type === "entrada" ? "Entrada" : "Saída"}</span>
@@ -386,7 +405,7 @@ export function FinancePage() {
       ) : null}
 
       {details ? (
-        <Modal title="Detalhes da movimentação" onClose={() => setDetails(null)} actions={<><Button variant="outline" onClick={() => openEdit(details)}>Editar</Button>{details.status === "active" ? <Button variant="danger" onClick={() => cancel(details)}>Cancelar movimentação</Button> : null}</>}>
+        <Modal title="Detalhes da movimentação" onClose={() => setDetails(null)} actions={canManageFinance ? <><Button variant="outline" onClick={() => openEdit(details)}>Editar</Button>{details.status === "active" ? <Button variant="danger" onClick={() => cancel(details)}>Cancelar movimentação</Button> : null}</> : undefined}>
           <div className="detail-grid">
             <p><strong>Tipo</strong><span>{details.type === "entrada" ? "Entrada" : "Saída"}</span></p>
             <p><strong>Valor</strong><span>{money(details.amount_cents)}</span></p>

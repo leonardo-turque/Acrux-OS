@@ -39,7 +39,7 @@ function useDashboardShellData() {
     { to: "/manager/adjustments", label: "Ajustes", icon: SlidersHorizontal },
     { to: "/manager/reports", label: "Relatórios", icon: FileText },
   ] : [];
-  const financeLinks: NavItem[] = permissions.canAccessAllAreas ? [
+  const financeLinks: NavItem[] = permissions.isUser ? [
     { to: "/financeiro", label: "Financeiro", icon: CircleDollarSign },
   ] : [];
 

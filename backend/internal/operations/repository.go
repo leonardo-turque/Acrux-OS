@@ -538,7 +538,14 @@ func (r *Repository) CanManageArea(ctx context.Context, userID, areaID string, a
 	return r.IsManagerForArea(ctx, userID, areaID)
 }
 
-func (r *Repository) CanAccessFinance(ctx context.Context, actorID string, admin bool) (bool, error) {
+func (r *Repository) CanViewFinance(ctx context.Context, actorID string, admin bool) (bool, error) {
+	if admin {
+		return true, nil
+	}
+	return strings.TrimSpace(actorID) != "", nil
+}
+
+func (r *Repository) CanManageFinance(ctx context.Context, actorID string, admin bool) (bool, error) {
 	if admin {
 		return true, nil
 	}

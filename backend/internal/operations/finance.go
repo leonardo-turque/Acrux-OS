@@ -152,7 +152,7 @@ func validateFinancialInput(in FinancialTransactionInput) error {
 }
 
 func (r *Repository) CreateFinancialTransaction(ctx context.Context, actorID string, admin bool, in FinancialTransactionInput) (FinancialTransaction, error) {
-	ok, err := r.CanAccessFinance(ctx, actorID, admin)
+	ok, err := r.CanManageFinance(ctx, actorID, admin)
 	if err != nil || !ok {
 		return FinancialTransaction{}, ErrForbidden
 	}
@@ -181,7 +181,7 @@ func (r *Repository) CreateFinancialTransaction(ctx context.Context, actorID str
 }
 
 func (r *Repository) UpdateFinancialTransaction(ctx context.Context, actorID string, admin bool, id string, in FinancialTransactionInput) (FinancialTransaction, error) {
-	ok, err := r.CanAccessFinance(ctx, actorID, admin)
+	ok, err := r.CanManageFinance(ctx, actorID, admin)
 	if err != nil || !ok {
 		return FinancialTransaction{}, ErrForbidden
 	}
@@ -212,7 +212,7 @@ func (r *Repository) UpdateFinancialTransaction(ctx context.Context, actorID str
 }
 
 func (r *Repository) CancelFinancialTransaction(ctx context.Context, actorID string, admin bool, id string) error {
-	ok, err := r.CanAccessFinance(ctx, actorID, admin)
+	ok, err := r.CanManageFinance(ctx, actorID, admin)
 	if err != nil || !ok {
 		return ErrForbidden
 	}
@@ -231,7 +231,7 @@ func (r *Repository) CancelFinancialTransaction(ctx context.Context, actorID str
 }
 
 func (r *Repository) GetFinancialTransaction(ctx context.Context, actorID string, admin bool, id string) (FinancialTransaction, error) {
-	ok, err := r.CanAccessFinance(ctx, actorID, admin)
+	ok, err := r.CanViewFinance(ctx, actorID, admin)
 	if err != nil || !ok {
 		return FinancialTransaction{}, ErrForbidden
 	}
@@ -246,7 +246,7 @@ func (r *Repository) GetFinancialTransaction(ctx context.Context, actorID string
 }
 
 func (r *Repository) ListFinancialTransactions(ctx context.Context, actorID string, admin bool, filters FinancialFilters) ([]FinancialTransaction, error) {
-	ok, err := r.CanAccessFinance(ctx, actorID, admin)
+	ok, err := r.CanViewFinance(ctx, actorID, admin)
 	if err != nil || !ok {
 		return nil, ErrForbidden
 	}
@@ -309,7 +309,7 @@ func (r *Repository) queryFinancialTransactions(ctx context.Context, filters Fin
 }
 
 func (r *Repository) FinancialSummary(ctx context.Context, actorID string, admin bool, filters FinancialFilters) (map[string]any, error) {
-	ok, err := r.CanAccessFinance(ctx, actorID, admin)
+	ok, err := r.CanViewFinance(ctx, actorID, admin)
 	if err != nil || !ok {
 		return nil, ErrForbidden
 	}
@@ -343,7 +343,7 @@ func (r *Repository) FinancialSummary(ctx context.Context, actorID string, admin
 }
 
 func (r *Repository) FinancialGroupedReport(ctx context.Context, actorID string, admin bool, filters FinancialFilters, groupBy string) ([]FinancialReportGroup, error) {
-	ok, err := r.CanAccessFinance(ctx, actorID, admin)
+	ok, err := r.CanViewFinance(ctx, actorID, admin)
 	if err != nil || !ok {
 		return nil, ErrForbidden
 	}
@@ -388,7 +388,7 @@ func (r *Repository) FinancialGroupedReport(ctx context.Context, actorID string,
 }
 
 func (r *Repository) FinancialMonthlyReport(ctx context.Context, actorID string, admin bool, filters FinancialFilters) ([]FinancialReportGroup, error) {
-	ok, err := r.CanAccessFinance(ctx, actorID, admin)
+	ok, err := r.CanViewFinance(ctx, actorID, admin)
 	if err != nil || !ok {
 		return nil, ErrForbidden
 	}
