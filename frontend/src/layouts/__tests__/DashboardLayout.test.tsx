@@ -4,12 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import { DesktopDashboardLayout } from "../DashboardLayout";
 
 const authState = {
-  user: { full_name: "Gestor Principal", role: "manager", areas: [{ name: "Projetos" }] },
+  user: { full_name: "Membro Gestão", role: "member", areas: [{ slug: "gestao", name: "Gestão" }] },
   signOut: vi.fn(),
 };
 const permissionState = {
   isManager: true,
-  isPrincipalManager: true,
+  canAccessAllAreas: true,
 };
 
 vi.mock("../../lib/auth", () => ({
@@ -18,14 +18,14 @@ vi.mock("../../lib/auth", () => ({
 }));
 
 describe("DashboardLayout", () => {
-  it("shows Financeiro for a principal manager", () => {
-    permissionState.isPrincipalManager = true;
+  it("shows Financeiro for a management area member", () => {
+    permissionState.canAccessAllAreas = true;
     render(<MemoryRouter><DesktopDashboardLayout><div>Conteúdo</div></DesktopDashboardLayout></MemoryRouter>);
     expect(screen.getByText("Financeiro")).toBeInTheDocument();
   });
 
-  it("hides Financeiro for an area-only manager", () => {
-    permissionState.isPrincipalManager = false;
+  it("hides Financeiro for an area-only manager outside management", () => {
+    permissionState.canAccessAllAreas = false;
     render(<MemoryRouter><DesktopDashboardLayout><div>Conteúdo</div></DesktopDashboardLayout></MemoryRouter>);
     expect(screen.queryByText("Financeiro")).not.toBeInTheDocument();
   });

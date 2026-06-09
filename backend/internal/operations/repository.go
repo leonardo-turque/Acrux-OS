@@ -381,11 +381,11 @@ func (r *Repository) ListAreasForActor(ctx context.Context, actorID string, admi
 	if admin {
 		return r.ListAreas(ctx)
 	}
-	principalManager, err := r.IsPrincipalManager(ctx, actorID)
+	allAreas, err := r.CanAccessAllAreas(ctx, actorID, admin)
 	if err != nil {
 		return nil, err
 	}
-	if principalManager {
+	if allAreas {
 		return r.ListAreas(ctx)
 	}
 	rows, err := r.db.QueryContext(ctx, `
@@ -417,11 +417,11 @@ func (r *Repository) ListManagedAreasForActor(ctx context.Context, actorID strin
 	if admin {
 		return r.ListAreas(ctx)
 	}
-	principalManager, err := r.IsPrincipalManager(ctx, actorID)
+	allAreas, err := r.CanAccessAllAreas(ctx, actorID, admin)
 	if err != nil {
 		return nil, err
 	}
-	if principalManager {
+	if allAreas {
 		return r.ListAreas(ctx)
 	}
 	rows, err := r.db.QueryContext(ctx, `
@@ -499,28 +499,41 @@ func (r *Repository) IsManagerForArea(ctx context.Context, userID, areaID string
 	return ok, err
 }
 
-func (r *Repository) IsPrincipalManager(ctx context.Context, userID string) (bool, error) {
+func (r *Repository) IsManagementAreaMember(ctx context.Context, userID string) (bool, error) {
 	var ok bool
 	err := r.db.QueryRowContext(ctx, `
 		SELECT EXISTS (
 			SELECT 1
-			FROM users
-			WHERE id=$1
-			  AND role='manager'
-			  AND deleted_at IS NULL
-			  AND disabled_at IS NULL
+			FROM users u
+			LEFT JOIN user_area_assignments ua ON ua.user_id=u.id AND ua.deleted_at IS NULL
+			LEFT JOIN team_areas a ON a.id=ua.area_id
+			WHERE u.id=$1
+			  AND u.deleted_at IS NULL
+			  AND u.disabled_at IS NULL
+			  AND (
+			    lower(COALESCE(a.slug, '')) = 'gestao'
+			    OR lower(COALESCE(u.area, '')) IN ('gestao', 'gestão') OR lower(COALESCE(u.area, '')) LIKE 'gestao%' OR lower(COALESCE(u.area, '')) LIKE 'gestão%'
+			    OR lower(COALESCE(a.name, '')) IN ('gestao', 'gestão') OR lower(COALESCE(a.name, '')) LIKE 'gestao%' OR lower(COALESCE(a.name, '')) LIKE 'gestão%'
+			  )
 		)
 	`, userID).Scan(&ok)
 	return ok, err
+}
+
+func (r *Repository) CanAccessAllAreas(ctx context.Context, userID string, admin bool) (bool, error) {
+	if admin {
+		return true, nil
+	}
+	return r.IsManagementAreaMember(ctx, userID)
 }
 
 func (r *Repository) CanManageArea(ctx context.Context, userID, areaID string, admin bool) (bool, error) {
 	if admin {
 		return true, nil
 	}
-	principalManager, err := r.IsPrincipalManager(ctx, userID)
-	if err != nil || principalManager {
-		return principalManager, err
+	allAreas, err := r.CanAccessAllAreas(ctx, userID, admin)
+	if err != nil || allAreas {
+		return allAreas, err
 	}
 	return r.IsManagerForArea(ctx, userID, areaID)
 }
@@ -529,7 +542,7 @@ func (r *Repository) CanAccessFinance(ctx context.Context, actorID string, admin
 	if admin {
 		return true, nil
 	}
-	return r.IsPrincipalManager(ctx, actorID)
+	return r.IsManagementAreaMember(ctx, actorID)
 }
 
 func (r *Repository) UserInArea(ctx context.Context, userID, areaID string) (bool, error) {
@@ -645,9 +658,9 @@ func (r *Repository) CreateEvent(ctx context.Context, actorID string, admin bool
 	if !canManageArea {
 		return Event{}, ErrForbidden
 	}
-	principalManager := false
+	allAreas := false
 	if !admin {
-		principalManager, err = r.IsPrincipalManager(ctx, actorID)
+		allAreas, err = r.CanAccessAllAreas(ctx, actorID, admin)
 		if err != nil {
 			return Event{}, err
 		}
@@ -662,7 +675,7 @@ func (r *Repository) CreateEvent(ctx context.Context, actorID string, admin bool
 		}
 		var ok bool
 		var err error
-		if admin || principalManager {
+		if admin || allAreas {
 			ok, err = r.UserExists(ctx, input.TargetUserID)
 		} else {
 			ok, err = r.UserInArea(ctx, input.TargetUserID, input.AreaID)
@@ -752,9 +765,9 @@ func (r *Repository) UpdateEvent(ctx context.Context, actorID string, admin bool
 	if !canManageArea {
 		return Event{}, ErrForbidden
 	}
-	principalManager := false
+	allAreas := false
 	if !admin {
-		principalManager, err = r.IsPrincipalManager(ctx, actorID)
+		allAreas, err = r.CanAccessAllAreas(ctx, actorID, admin)
 		if err != nil {
 			return Event{}, err
 		}
@@ -772,7 +785,7 @@ func (r *Repository) UpdateEvent(ctx context.Context, actorID string, admin bool
 			return Event{}, ErrInvalidInput
 		}
 		var ok bool
-		if admin || principalManager {
+		if admin || allAreas {
 			ok, err = r.UserExists(ctx, input.TargetUserID)
 		} else {
 			ok, err = r.UserInArea(ctx, input.TargetUserID, input.AreaID)
@@ -878,7 +891,16 @@ func (r *Repository) ListEvents(ctx context.Context, actorID string, admin bool,
 		  AND ($6='' OR e.starts_at <= $6::timestamptz)
 		  AND (
 		    $2::bool
-		    OR EXISTS (SELECT 1 FROM users pu WHERE pu.id=$1::uuid AND pu.role='manager' AND pu.deleted_at IS NULL AND pu.disabled_at IS NULL)
+		    OR EXISTS (
+		      SELECT 1
+		      FROM users pu
+		      LEFT JOIN user_area_assignments pua ON pua.user_id=pu.id AND pua.deleted_at IS NULL
+		      LEFT JOIN team_areas pa ON pa.id=pua.area_id
+		      WHERE pu.id=$1::uuid
+		        AND pu.deleted_at IS NULL
+		        AND pu.disabled_at IS NULL
+		        AND (lower(COALESCE(pa.slug,''))='gestao' OR lower(COALESCE(pu.area,'')) IN ('gestao','gestão') OR lower(COALESCE(pu.area,'')) LIKE 'gestao%' OR lower(COALESCE(pu.area,'')) LIKE 'gestão%' OR lower(COALESCE(pa.name,'')) IN ('gestao','gestão') OR lower(COALESCE(pa.name,'')) LIKE 'gestao%' OR lower(COALESCE(pa.name,'')) LIKE 'gestão%')
+		    )
 		    OR EXISTS (
 		      SELECT 1 FROM user_area_assignments ua
 		      WHERE ua.user_id=$1::uuid AND ua.area_id=e.area_id AND ua.deleted_at IS NULL AND e.target_type='area'
@@ -908,9 +930,9 @@ func (r *Repository) HasManagedArea(ctx context.Context, actorID string, admin b
 	if admin {
 		return true, nil
 	}
-	principalManager, err := r.IsPrincipalManager(ctx, actorID)
-	if err != nil || principalManager {
-		return principalManager, err
+	allAreas, err := r.CanAccessAllAreas(ctx, actorID, admin)
+	if err != nil || allAreas {
+		return allAreas, err
 	}
 	areas, err := r.UserAreas(ctx, actorID)
 	if err != nil {
@@ -941,7 +963,16 @@ func (r *Repository) ListManagerEvents(ctx context.Context, actorID string, admi
 		WHERE e.deleted_at IS NULL
 		  AND (
 		    $2::bool
-		    OR EXISTS (SELECT 1 FROM users pu WHERE pu.id=$1::uuid AND pu.role='manager' AND pu.deleted_at IS NULL AND pu.disabled_at IS NULL)
+		    OR EXISTS (
+		      SELECT 1
+		      FROM users pu
+		      LEFT JOIN user_area_assignments pua ON pua.user_id=pu.id AND pua.deleted_at IS NULL
+		      LEFT JOIN team_areas pa ON pa.id=pua.area_id
+		      WHERE pu.id=$1::uuid
+		        AND pu.deleted_at IS NULL
+		        AND pu.disabled_at IS NULL
+		        AND (lower(COALESCE(pa.slug,''))='gestao' OR lower(COALESCE(pu.area,'')) IN ('gestao','gestão') OR lower(COALESCE(pu.area,'')) LIKE 'gestao%' OR lower(COALESCE(pu.area,'')) LIKE 'gestão%' OR lower(COALESCE(pa.name,'')) IN ('gestao','gestão') OR lower(COALESCE(pa.name,'')) LIKE 'gestao%' OR lower(COALESCE(pa.name,'')) LIKE 'gestão%')
+		    )
 		    OR EXISTS (SELECT 1 FROM user_manager_assignments uma WHERE uma.user_id=$1::uuid AND uma.area_id=e.area_id AND uma.deleted_at IS NULL)
 		    OR EXISTS (SELECT 1 FROM user_area_assignments ua WHERE ua.user_id=$1::uuid AND ua.area_id=e.area_id AND ua.is_manager=TRUE AND ua.deleted_at IS NULL)
 		  )
@@ -1680,7 +1711,16 @@ func (r *Repository) ListAdjustments(ctx context.Context, actorID string, admin 
 		  AND (
 		    $2::bool
 		    OR a.requested_by_user_id=$3::uuid
-		    OR EXISTS (SELECT 1 FROM users pu WHERE pu.id=$3::uuid AND pu.role='manager' AND pu.deleted_at IS NULL AND pu.disabled_at IS NULL)
+		    OR EXISTS (
+		      SELECT 1
+		      FROM users pu
+		      LEFT JOIN user_area_assignments pua ON pua.user_id=pu.id AND pua.deleted_at IS NULL
+		      LEFT JOIN team_areas pa ON pa.id=pua.area_id
+		      WHERE pu.id=$3::uuid
+		        AND pu.deleted_at IS NULL
+		        AND pu.disabled_at IS NULL
+		        AND (lower(COALESCE(pa.slug,''))='gestao' OR lower(COALESCE(pu.area,'')) IN ('gestao','gestão') OR lower(COALESCE(pu.area,'')) LIKE 'gestao%' OR lower(COALESCE(pu.area,'')) LIKE 'gestão%' OR lower(COALESCE(pa.name,'')) IN ('gestao','gestão') OR lower(COALESCE(pa.name,'')) LIKE 'gestao%' OR lower(COALESCE(pa.name,'')) LIKE 'gestão%')
+		    )
 		    OR EXISTS (
 		      SELECT 1 FROM user_manager_assignments uma
 		      WHERE uma.user_id=$3::uuid AND uma.area_id=COALESCE(ws.area_id,a.area_id) AND uma.deleted_at IS NULL
@@ -1728,11 +1768,20 @@ func (r *Repository) ListPendingReviewAdjustments(ctx context.Context, actorID s
 		WHERE a.status='pending'
 		  AND (
 		    $2::bool
-		    OR EXISTS (SELECT 1 FROM users pu WHERE pu.id=$1::uuid AND pu.role='manager' AND pu.deleted_at IS NULL AND pu.disabled_at IS NULL)
 		    OR (
 		      a.requested_by_user_id<>$1::uuid
 		      AND (
 		        EXISTS (
+		          SELECT 1
+		          FROM users pu
+		          LEFT JOIN user_area_assignments pua ON pua.user_id=pu.id AND pua.deleted_at IS NULL
+		          LEFT JOIN team_areas pa ON pa.id=pua.area_id
+		          WHERE pu.id=$1::uuid
+		            AND pu.deleted_at IS NULL
+		            AND pu.disabled_at IS NULL
+		            AND (lower(COALESCE(pa.slug,''))='gestao' OR lower(COALESCE(pu.area,'')) IN ('gestao','gestão') OR lower(COALESCE(pu.area,'')) LIKE 'gestao%' OR lower(COALESCE(pu.area,'')) LIKE 'gestão%' OR lower(COALESCE(pa.name,'')) IN ('gestao','gestão') OR lower(COALESCE(pa.name,'')) LIKE 'gestao%' OR lower(COALESCE(pa.name,'')) LIKE 'gestão%')
+		        )
+		        OR EXISTS (
 		          SELECT 1 FROM user_manager_assignments uma
 		          WHERE uma.user_id=$1::uuid AND uma.area_id=COALESCE(ws.area_id,a.area_id) AND uma.deleted_at IS NULL
 		        )
@@ -1967,8 +2016,14 @@ func activityIntensity(hours float64) int {
 func (r *Repository) CanManageUser(ctx context.Context, actorID, targetID string) (bool, error) {
 	var ok bool
 	err := r.db.QueryRowContext(ctx, `SELECT EXISTS (
-		SELECT 1 FROM users
-		WHERE id=$1 AND role='manager' AND deleted_at IS NULL AND disabled_at IS NULL
+		SELECT 1
+		FROM users u
+		LEFT JOIN user_area_assignments ua ON ua.user_id=u.id AND ua.deleted_at IS NULL
+		LEFT JOIN team_areas a ON a.id=ua.area_id
+		WHERE u.id=$1
+		  AND u.deleted_at IS NULL
+		  AND u.disabled_at IS NULL
+		  AND (lower(COALESCE(a.slug,''))='gestao' OR lower(COALESCE(u.area,'')) IN ('gestao','gestão') OR lower(COALESCE(u.area,'')) LIKE 'gestao%' OR lower(COALESCE(u.area,'')) LIKE 'gestão%' OR lower(COALESCE(a.name,'')) IN ('gestao','gestão') OR lower(COALESCE(a.name,'')) LIKE 'gestao%' OR lower(COALESCE(a.name,'')) LIKE 'gestão%')
 	) OR EXISTS (
 		SELECT 1 FROM user_manager_assignments manager
 		JOIN user_area_assignments member ON member.area_id=manager.area_id AND member.deleted_at IS NULL
@@ -2055,7 +2110,7 @@ func (r *Repository) DeleteUser(ctx context.Context, actorID, targetID string) e
 func (r *Repository) ReportDashboard(ctx context.Context, actorID string, admin bool, areaID, from, to string) (map[string]any, error) {
 	args := []any{actorID, admin, areaID, from, to}
 	out := map[string]any{"attendance": []map[string]any{}, "hours": []map[string]any{}, "activity": []map[string]any{}}
-	rows, err := r.db.QueryContext(ctx, `SELECT u.full_name, COUNT(ws.id), COALESCE(SUM(CASE WHEN ws.ended_at IS NOT NULL AND ws.ended_at > ws.started_at THEN EXTRACT(EPOCH FROM (ws.ended_at-ws.started_at))/3600 ELSE 0 END),0) FROM users u LEFT JOIN work_sessions ws ON ws.user_id=u.id AND ws.status IN ('completed','adjusted') LEFT JOIN user_area_assignments ua ON ua.user_id=u.id AND ua.deleted_at IS NULL WHERE u.deleted_at IS NULL AND ($3='' OR ua.area_id::text=$3) AND ($4='' OR ws.started_at >= $4::timestamptz) AND ($5='' OR ws.started_at <= $5::timestamptz) AND ($2::bool OR EXISTS (SELECT 1 FROM users pu WHERE pu.id=$1::uuid AND pu.role='manager' AND pu.deleted_at IS NULL AND pu.disabled_at IS NULL) OR EXISTS (SELECT 1 FROM user_manager_assignments m WHERE m.user_id=$1::uuid AND m.area_id=ua.area_id AND m.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM user_area_assignments m WHERE m.user_id=$1::uuid AND m.area_id=ua.area_id AND m.is_manager AND m.deleted_at IS NULL) OR u.id=$1::uuid) GROUP BY u.id,u.full_name ORDER BY u.full_name LIMIT 200`, args...)
+	rows, err := r.db.QueryContext(ctx, `SELECT u.full_name, COUNT(ws.id), COALESCE(SUM(CASE WHEN ws.ended_at IS NOT NULL AND ws.ended_at > ws.started_at THEN EXTRACT(EPOCH FROM (ws.ended_at-ws.started_at))/3600 ELSE 0 END),0) FROM users u LEFT JOIN work_sessions ws ON ws.user_id=u.id AND ws.status IN ('completed','adjusted') LEFT JOIN user_area_assignments ua ON ua.user_id=u.id AND ua.deleted_at IS NULL WHERE u.deleted_at IS NULL AND ($3='' OR ua.area_id::text=$3) AND ($4='' OR ws.started_at >= $4::timestamptz) AND ($5='' OR ws.started_at <= $5::timestamptz) AND ($2::bool OR EXISTS (SELECT 1 FROM users pu LEFT JOIN user_area_assignments pua ON pua.user_id=pu.id AND pua.deleted_at IS NULL LEFT JOIN team_areas pa ON pa.id=pua.area_id WHERE pu.id=$1::uuid AND pu.deleted_at IS NULL AND pu.disabled_at IS NULL AND (lower(COALESCE(pa.slug,''))='gestao' OR lower(COALESCE(pu.area,'')) IN ('gestao','gestão') OR lower(COALESCE(pu.area,'')) LIKE 'gestao%' OR lower(COALESCE(pu.area,'')) LIKE 'gestão%' OR lower(COALESCE(pa.name,'')) IN ('gestao','gestão') OR lower(COALESCE(pa.name,'')) LIKE 'gestao%' OR lower(COALESCE(pa.name,'')) LIKE 'gestão%')) OR EXISTS (SELECT 1 FROM user_manager_assignments m WHERE m.user_id=$1::uuid AND m.area_id=ua.area_id AND m.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM user_area_assignments m WHERE m.user_id=$1::uuid AND m.area_id=ua.area_id AND m.is_manager AND m.deleted_at IS NULL) OR u.id=$1::uuid) GROUP BY u.id,u.full_name ORDER BY u.full_name LIMIT 200`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -2071,7 +2126,7 @@ func (r *Repository) ReportDashboard(ctx context.Context, actorID string, admin 
 		hours = append(hours, map[string]any{"member": name, "sessions": sessions, "hours": h})
 	}
 	out["hours"] = hours
-	rows2, err := r.db.QueryContext(ctx, `SELECT COALESCE(a.name,'Sem área'), COUNT(ws.id), COALESCE(SUM(CASE WHEN ws.ended_at IS NOT NULL AND ws.ended_at > ws.started_at THEN EXTRACT(EPOCH FROM (ws.ended_at-ws.started_at))/3600 ELSE 0 END),0) FROM work_sessions ws LEFT JOIN team_areas a ON a.id=ws.area_id WHERE ws.status IN ('completed','adjusted') AND ($3='' OR ws.area_id::text=$3) AND ($4='' OR ws.started_at >= $4::timestamptz) AND ($5='' OR ws.started_at <= $5::timestamptz) AND ($2::bool OR EXISTS (SELECT 1 FROM users pu WHERE pu.id=$1::uuid AND pu.role='manager' AND pu.deleted_at IS NULL AND pu.disabled_at IS NULL) OR EXISTS (SELECT 1 FROM user_manager_assignments m WHERE m.user_id=$1::uuid AND m.area_id=ws.area_id AND m.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM user_area_assignments m WHERE m.user_id=$1::uuid AND m.area_id=ws.area_id AND m.is_manager AND m.deleted_at IS NULL) OR ws.user_id=$1::uuid) GROUP BY a.name ORDER BY a.name`, args...)
+	rows2, err := r.db.QueryContext(ctx, `SELECT COALESCE(a.name,'Sem área'), COUNT(ws.id), COALESCE(SUM(CASE WHEN ws.ended_at IS NOT NULL AND ws.ended_at > ws.started_at THEN EXTRACT(EPOCH FROM (ws.ended_at-ws.started_at))/3600 ELSE 0 END),0) FROM work_sessions ws LEFT JOIN team_areas a ON a.id=ws.area_id WHERE ws.status IN ('completed','adjusted') AND ($3='' OR ws.area_id::text=$3) AND ($4='' OR ws.started_at >= $4::timestamptz) AND ($5='' OR ws.started_at <= $5::timestamptz) AND ($2::bool OR EXISTS (SELECT 1 FROM users pu LEFT JOIN user_area_assignments pua ON pua.user_id=pu.id AND pua.deleted_at IS NULL LEFT JOIN team_areas pa ON pa.id=pua.area_id WHERE pu.id=$1::uuid AND pu.deleted_at IS NULL AND pu.disabled_at IS NULL AND (lower(COALESCE(pa.slug,''))='gestao' OR lower(COALESCE(pu.area,'')) IN ('gestao','gestão') OR lower(COALESCE(pu.area,'')) LIKE 'gestao%' OR lower(COALESCE(pu.area,'')) LIKE 'gestão%' OR lower(COALESCE(pa.name,'')) IN ('gestao','gestão') OR lower(COALESCE(pa.name,'')) LIKE 'gestao%' OR lower(COALESCE(pa.name,'')) LIKE 'gestão%')) OR EXISTS (SELECT 1 FROM user_manager_assignments m WHERE m.user_id=$1::uuid AND m.area_id=ws.area_id AND m.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM user_area_assignments m WHERE m.user_id=$1::uuid AND m.area_id=ws.area_id AND m.is_manager AND m.deleted_at IS NULL) OR ws.user_id=$1::uuid) GROUP BY a.name ORDER BY a.name`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -2112,7 +2167,16 @@ func (r *Repository) ExportAttendanceRows(ctx context.Context, actorID string, a
 		  AND (
 		    $2::bool
 		    OR ws.user_id=$1::uuid
-		    OR EXISTS (SELECT 1 FROM users pu WHERE pu.id=$1::uuid AND pu.role='manager' AND pu.deleted_at IS NULL AND pu.disabled_at IS NULL)
+		    OR EXISTS (
+		      SELECT 1
+		      FROM users pu
+		      LEFT JOIN user_area_assignments pua ON pua.user_id=pu.id AND pua.deleted_at IS NULL
+		      LEFT JOIN team_areas pa ON pa.id=pua.area_id
+		      WHERE pu.id=$1::uuid
+		        AND pu.deleted_at IS NULL
+		        AND pu.disabled_at IS NULL
+		        AND (lower(COALESCE(pa.slug,''))='gestao' OR lower(COALESCE(pu.area,'')) IN ('gestao','gestão') OR lower(COALESCE(pu.area,'')) LIKE 'gestao%' OR lower(COALESCE(pu.area,'')) LIKE 'gestão%' OR lower(COALESCE(pa.name,'')) IN ('gestao','gestão') OR lower(COALESCE(pa.name,'')) LIKE 'gestao%' OR lower(COALESCE(pa.name,'')) LIKE 'gestão%')
+		    )
 		    OR EXISTS (SELECT 1 FROM user_manager_assignments m WHERE m.user_id=$1::uuid AND m.area_id=ws.area_id AND m.deleted_at IS NULL)
 		    OR EXISTS (SELECT 1 FROM user_area_assignments m WHERE m.user_id=$1::uuid AND m.area_id=ws.area_id AND m.is_manager AND m.deleted_at IS NULL)
 		  )

@@ -4,7 +4,7 @@ import { AdminLayout } from "../../layouts/AdminLayout";
 import { DashboardLayout } from "../../layouts/DashboardLayout";
 import { Area, CalendarEvent, EventAttendanceReport, User, cancelManagerEvent, createManagerEvent, deleteManagerEvent, getManagerEventAttendance, listAreaMembers, listManagedAreas, listManagerEvents, managerEventAttendanceCSVURL, updateManagerEvent, updateManagerEventParticipant } from "../../lib/api";
 import { areaLabel } from "../../lib/areas";
-import { useAuth } from "../../lib/auth";
+import { useAuth, usePermissions } from "../../lib/auth";
 import { statusLabel, statusTone } from "../../lib/status";
 
 const get = (item: unknown, ...keys: string[]) => keys.map((key) => (item as Record<string, unknown>)?.[key]).find((value) => value !== undefined && value !== null) as string | undefined;
@@ -57,7 +57,8 @@ function minutesLabel(value?: number) {
 
 export function ManagerEventsPage() {
   const auth = useAuth();
-  const canTargetMembers = auth.kind === "admin";
+  const permissions = usePermissions();
+  const canTargetMembers = permissions.canAccessAllAreas;
   const [areas, setAreas] = useState<Area[]>([]);
   const [members, setMembers] = useState<User[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);

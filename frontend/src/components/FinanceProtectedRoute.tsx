@@ -9,7 +9,7 @@ export function FinanceProtectedRoute({ children }: PropsWithChildren) {
   if (auth.status === "loading") {
     return <div className="screen-center text-muted">Verificando acesso financeiro...</div>;
   }
-  if (auth.kind === "admin" || permissions.isPrincipalManager) {
+  if (permissions.canAccessAllAreas) {
     return <>{children}</>;
   }
   return <Navigate to={auth.kind === "user" ? "/dashboard?forbidden=1" : "/login"} replace />;

@@ -241,10 +241,6 @@ func (s *Server) areasMembers(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "autenticação inválida")
 		return
 	}
-	if !p.Admin {
-		writeError(w, http.StatusForbidden, "acesso negado")
-		return
-	}
 	items, err := s.ops.AreaMembers(r.Context(), p.ID, r.PathValue("id"), p.Admin)
 	if err != nil {
 		writeOperationError(w, err)

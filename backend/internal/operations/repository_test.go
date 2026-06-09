@@ -80,7 +80,7 @@ func TestReviewAdjustmentApproveUpdatesSessionAndRequest(t *testing.T) {
 		WithArgs(adjustmentID).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "work_session_id", "requested_by_user_id", "area_id", "area_name", "requested_by_name", "requested_start_at", "requested_end_at", "reason", "status", "reviewed_by_user_id", "reviewed_at", "review_note", "effective_area_id"}).
 			AddRow(adjustmentID, sessionID, userID, areaID, "Projetos", "Leonardo", requestedStart, requestedEnd, "Corrigir horário.", "pending", sql.NullString{}, sql.NullTime{}, "", areaID))
-	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users\s+WHERE id=\$1\s+AND role='manager'`).
+	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users u\s+LEFT JOIN user_area_assignments`).
 		WithArgs(managerID).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 	mock.ExpectQuery(`(?s)SELECT EXISTS \(\s+SELECT 1 FROM user_manager_assignments`).
@@ -138,6 +138,65 @@ func TestReviewAdjustmentRejectsAlreadyReviewedRequest(t *testing.T) {
 
 	if _, err := repo.ReviewAdjustment(ctx, managerID, false, adjustmentID, "approved", ""); err != ErrConflict {
 		t.Fatalf("expected ErrConflict, got %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestCanManageAreaAllowsManagementAreaMember(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	repo := NewRepository(db)
+	ctx := context.Background()
+	userID := "11111111-1111-1111-1111-111111111111"
+	areaID := "22222222-2222-2222-2222-222222222222"
+
+	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users u\s+LEFT JOIN user_area_assignments`).
+		WithArgs(userID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+
+	ok, err := repo.CanManageArea(ctx, userID, areaID, false)
+	if err != nil {
+		t.Fatalf("CanManageArea returned error: %v", err)
+	}
+	if !ok {
+		t.Fatalf("expected management area member to manage any area")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestCanManageAreaKeepsAreaManagerLimited(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	repo := NewRepository(db)
+	ctx := context.Background()
+	userID := "11111111-1111-1111-1111-111111111111"
+	otherAreaID := "22222222-2222-2222-2222-222222222222"
+
+	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users u\s+LEFT JOIN user_area_assignments`).
+		WithArgs(userID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectQuery(`(?s)SELECT EXISTS \(\s+SELECT 1 FROM user_manager_assignments`).
+		WithArgs(userID, otherAreaID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+
+	ok, err := repo.CanManageArea(ctx, userID, otherAreaID, false)
+	if err != nil {
+		t.Fatalf("CanManageArea returned error: %v", err)
+	}
+	if ok {
+		t.Fatalf("expected ordinary area manager to stay limited to managed areas")
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)

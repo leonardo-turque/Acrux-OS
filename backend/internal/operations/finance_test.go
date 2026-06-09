@@ -8,7 +8,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 )
 
-func TestCreateFinancialTransactionAllowsPrincipalManager(t *testing.T) {
+func TestCreateFinancialTransactionAllowsManagementAreaMember(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatalf("sqlmock: %v", err)
@@ -17,21 +17,21 @@ func TestCreateFinancialTransactionAllowsPrincipalManager(t *testing.T) {
 
 	repo := NewRepository(db)
 	ctx := context.Background()
-	managerID := "11111111-1111-1111-1111-111111111111"
+	managementUserID := "11111111-1111-1111-1111-111111111111"
 	transactionID := "22222222-2222-2222-2222-222222222222"
 	date := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
-	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users\s+WHERE id=\$1\s+AND role='manager'`).
-		WithArgs(managerID).
+	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users u\s+LEFT JOIN user_area_assignments`).
+		WithArgs(managementUserID).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectQuery(`INSERT INTO financial_transactions`).
-		WithArgs("entrada", int64(12345), date, "Patrocínio", "pix", "patrocinio", "Empresa A", "", "", "Apoio financeiro", "", managerID).
+		WithArgs("entrada", int64(12345), date, "Patrocínio", "pix", "patrocinio", "Empresa A", "", "", "Apoio financeiro", "", managementUserID).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(transactionID))
 	mock.ExpectExec(`INSERT INTO audit_logs`).
 		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users\s+WHERE id=\$1\s+AND role='manager'`).
-		WithArgs(managerID).
+	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users u\s+LEFT JOIN user_area_assignments`).
+		WithArgs(managementUserID).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectQuery(`SELECT ft.id::text, ft.type, ft.amount_cents`).
 		WithArgs("", "", "", "", "", "", "", "", int64(0), int64(0), transactionID).
@@ -40,9 +40,9 @@ func TestCreateFinancialTransactionAllowsPrincipalManager(t *testing.T) {
 			"source_type", "source_name", "destination_type", "destination_name", "description", "notes", "status",
 			"created_by_user_id", "created_by_name", "updated_by_user_id", "updated_by_name", "cancelled_by_user_id",
 			"cancelled_at", "created_at", "updated_at",
-		}).AddRow(transactionID, "entrada", int64(12345), date, "Patrocínio", "pix", "patrocinio", "Empresa A", "", "", "Apoio financeiro", "", "active", managerID, "Gestor Principal", managerID, "Gestor Principal", nil, nil, now, now))
+		}).AddRow(transactionID, "entrada", int64(12345), date, "Patrocínio", "pix", "patrocinio", "Empresa A", "", "", "Apoio financeiro", "", "active", managementUserID, "Membro Gestão", managementUserID, "Membro Gestão", nil, nil, now, now))
 
-	item, err := repo.CreateFinancialTransaction(ctx, managerID, false, FinancialTransactionInput{
+	item, err := repo.CreateFinancialTransaction(ctx, managementUserID, false, FinancialTransactionInput{
 		Type: "entrada", AmountCents: 12345, Date: date, Category: "Patrocínio", PaymentMethod: "pix",
 		SourceType: "patrocinio", SourceName: "Empresa A", Description: "Apoio financeiro",
 	})
@@ -57,7 +57,7 @@ func TestCreateFinancialTransactionAllowsPrincipalManager(t *testing.T) {
 	}
 }
 
-func TestCreateFinancialTransactionRejectsAreaManagerWithoutPrincipalRole(t *testing.T) {
+func TestCreateFinancialTransactionRejectsAreaManagerOutsideManagementArea(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatalf("sqlmock: %v", err)
@@ -68,7 +68,7 @@ func TestCreateFinancialTransactionRejectsAreaManagerWithoutPrincipalRole(t *tes
 	ctx := context.Background()
 	actorID := "11111111-1111-1111-1111-111111111111"
 
-	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users\s+WHERE id=\$1\s+AND role='manager'`).
+	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users u\s+LEFT JOIN user_area_assignments`).
 		WithArgs(actorID).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 
@@ -95,7 +95,7 @@ func TestFinancialSummaryUsesIntegerCents(t *testing.T) {
 	ctx := context.Background()
 	actorID := "11111111-1111-1111-1111-111111111111"
 
-	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users\s+WHERE id=\$1\s+AND role='manager'`).
+	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users u\s+LEFT JOIN user_area_assignments`).
 		WithArgs(actorID).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectQuery(`SELECT\s+COALESCE\(SUM\(CASE WHEN type='entrada'`).
