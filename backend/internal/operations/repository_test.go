@@ -80,6 +80,9 @@ func TestReviewAdjustmentApproveUpdatesSessionAndRequest(t *testing.T) {
 		WithArgs(adjustmentID).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "work_session_id", "requested_by_user_id", "area_id", "area_name", "requested_by_name", "requested_start_at", "requested_end_at", "reason", "status", "reviewed_by_user_id", "reviewed_at", "review_note", "effective_area_id"}).
 			AddRow(adjustmentID, sessionID, userID, areaID, "Projetos", "Leonardo", requestedStart, requestedEnd, "Corrigir horário.", "pending", sql.NullString{}, sql.NullTime{}, "", areaID))
+	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users\s+WHERE id=\$1\s+AND role='manager'`).
+		WithArgs(managerID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 	mock.ExpectQuery(`(?s)SELECT EXISTS \(\s+SELECT 1 FROM user_manager_assignments`).
 		WithArgs(managerID, areaID).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))

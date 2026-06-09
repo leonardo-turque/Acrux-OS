@@ -1,0 +1,116 @@
+package operations
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/DATA-DOG/go-sqlmock"
+)
+
+func TestCreateFinancialTransactionAllowsPrincipalManager(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	repo := NewRepository(db)
+	ctx := context.Background()
+	managerID := "11111111-1111-1111-1111-111111111111"
+	transactionID := "22222222-2222-2222-2222-222222222222"
+	date := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users\s+WHERE id=\$1\s+AND role='manager'`).
+		WithArgs(managerID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery(`INSERT INTO financial_transactions`).
+		WithArgs("entrada", int64(12345), date, "Patrocínio", "pix", "patrocinio", "Empresa A", "", "", "Apoio financeiro", "", managerID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(transactionID))
+	mock.ExpectExec(`INSERT INTO audit_logs`).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users\s+WHERE id=\$1\s+AND role='manager'`).
+		WithArgs(managerID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery(`SELECT ft.id::text, ft.type, ft.amount_cents`).
+		WithArgs("", "", "", "", "", "", "", "", int64(0), int64(0), transactionID).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "type", "amount_cents", "transaction_date", "category", "payment_method",
+			"source_type", "source_name", "destination_type", "destination_name", "description", "notes", "status",
+			"created_by_user_id", "created_by_name", "updated_by_user_id", "updated_by_name", "cancelled_by_user_id",
+			"cancelled_at", "created_at", "updated_at",
+		}).AddRow(transactionID, "entrada", int64(12345), date, "Patrocínio", "pix", "patrocinio", "Empresa A", "", "", "Apoio financeiro", "", "active", managerID, "Gestor Principal", managerID, "Gestor Principal", nil, nil, now, now))
+
+	item, err := repo.CreateFinancialTransaction(ctx, managerID, false, FinancialTransactionInput{
+		Type: "entrada", AmountCents: 12345, Date: date, Category: "Patrocínio", PaymentMethod: "pix",
+		SourceType: "patrocinio", SourceName: "Empresa A", Description: "Apoio financeiro",
+	})
+	if err != nil {
+		t.Fatalf("CreateFinancialTransaction returned error: %v", err)
+	}
+	if item.ID != transactionID || item.AmountCents != 12345 {
+		t.Fatalf("unexpected transaction: %+v", item)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestCreateFinancialTransactionRejectsAreaManagerWithoutPrincipalRole(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	repo := NewRepository(db)
+	ctx := context.Background()
+	actorID := "11111111-1111-1111-1111-111111111111"
+
+	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users\s+WHERE id=\$1\s+AND role='manager'`).
+		WithArgs(actorID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+
+	_, err = repo.CreateFinancialTransaction(ctx, actorID, false, FinancialTransactionInput{
+		Type: "entrada", AmountCents: 100, Date: time.Now(), Category: "Doação", PaymentMethod: "pix",
+		SourceType: "doacao", SourceName: "Doador", Description: "Doação",
+	})
+	if err != ErrForbidden {
+		t.Fatalf("expected ErrForbidden, got %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestFinancialSummaryUsesIntegerCents(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	repo := NewRepository(db)
+	ctx := context.Background()
+	actorID := "11111111-1111-1111-1111-111111111111"
+
+	mock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1\s+FROM users\s+WHERE id=\$1\s+AND role='manager'`).
+		WithArgs(actorID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery(`SELECT\s+COALESCE\(SUM\(CASE WHEN type='entrada'`).
+		WithArgs("", "", "active", "").
+		WillReturnRows(sqlmock.NewRows([]string{"income", "expenses", "count", "max_income", "max_expense"}).
+			AddRow(int64(10001), int64(3334), 3, int64(10001), int64(3334)))
+
+	data, err := repo.FinancialSummary(ctx, actorID, false, FinancialFilters{Status: "active"})
+	if err != nil {
+		t.Fatalf("FinancialSummary returned error: %v", err)
+	}
+	if data["balance_cents"] != int64(6667) {
+		t.Fatalf("unexpected balance: %#v", data)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}

@@ -1,6 +1,6 @@
 import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { adminLogout, adminSession, authSession, logout, type AdminSessionResponse, type User } from "./api";
-import { isManager } from "./permissions";
+import { isManager, isPrincipalManager } from "./permissions";
 
 type AuthKind = "anonymous" | "user" | "admin";
 type AuthStatus = "loading" | "ready";
@@ -95,5 +95,6 @@ export function usePermissions() {
     isUser: auth.kind === "user",
     isAdmin: auth.kind === "admin",
     isManager: auth.kind === "user" && isManager(auth.user),
+    isPrincipalManager: auth.kind === "user" && isPrincipalManager(auth.user),
   };
 }

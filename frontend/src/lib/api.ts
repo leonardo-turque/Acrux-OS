@@ -6,7 +6,7 @@ export type LoginResponse = { message?: string; user_type: "admin" | "user"; red
 export type FaceLoginPayload = { image_base64: string };
 export type AdminLoginPayload = { email: string; password: string };
 export type Registration = { id: string; full_name: string; cpf_masked: string; email: string; phone: string; birth_date: string; responsible_full_name?: string; responsible_email?: string; responsible_cpf?: string; responsible_phone?: string; status: string; email_confirmed: boolean; face_enrolled: boolean; created_at: string; updated_at: string; has_face_template?: boolean; rejected_reason?: string | null; approved_area?: string | null };
-export type PermissionSet = { admin?: boolean; manager?: boolean };
+export type PermissionSet = { admin?: boolean; manager?: boolean; area_manager?: boolean };
 export type UserAreaAssignment = { id?: string; slug?: string; name?: string; is_manager?: boolean; IsManager?: boolean };
 export type User = {
   id: string;
@@ -121,6 +121,59 @@ export type Adjustment = { ID?: string; id?: string; WorkSessionID?: string; wor
 export type AttendanceAttachmentInput = { file_name: string; mime_type: string; size: number; data_base64: string };
 export type AttendanceActivityDay = { date: string; total_hours: number; entries_count: number };
 export type AttendanceActivity = { items: AttendanceActivityDay[]; total_hours: number; active_days: number; average_active_hours: number; weekly_average_hours: number; current_streak_days: number };
+export type FinancialTransaction = {
+  id: string;
+  type: "entrada" | "saida";
+  amount_cents: number;
+  date: string;
+  category: string;
+  payment_method: string;
+  source_type?: string;
+  source_name?: string;
+  destination_type?: string;
+  destination_name?: string;
+  description: string;
+  notes: string;
+  status: "active" | "cancelled";
+  created_by_user_id?: string;
+  created_by_name?: string;
+  updated_by_user_id?: string | null;
+  updated_by_name?: string;
+  cancelled_at?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+export type FinancialTransactionPayload = {
+  type: "entrada" | "saida";
+  amount_cents: number;
+  date: string;
+  category: string;
+  payment_method: string;
+  source_type?: string;
+  source_name?: string;
+  destination_type?: string;
+  destination_name?: string;
+  description: string;
+  notes?: string;
+};
+export type FinancialSummary = {
+  total_income_cents: number;
+  total_expense_cents: number;
+  balance_cents: number;
+  transactions_count: number;
+  largest_income_cents: number;
+  largest_expense_cents: number;
+};
+export type FinancialReportGroup = {
+  key: string;
+  label: string;
+  total_cents?: number;
+  count: number;
+  month?: string;
+  income_cents?: number;
+  expense_cents?: number;
+  balance_cents?: number;
+};
 
 export function listAreas() { return req<{ items: Area[] }>("/api/v1/areas"); }
 export function listManagedAreas() { return req<{ items: Area[] }>("/api/v1/managed-areas"); }
@@ -151,6 +204,17 @@ export function listPendingReviewAdjustments() { return req<{ items: Adjustment[
 export function reviewAdjustment(id: string, status: "approve" | "reject", reviewNote = "") { return req<Adjustment>(`/api/v1/attendance/adjustments/${id}/${status}`, { method: "POST", body: JSON.stringify({ reviewNote }) }); }
 export function reportsDashboard(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<Record<string, unknown>>(`/api/v1/reports/dashboard${qs ? `?${qs}` : ""}`); }
 export function reportExportURL(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return `/api/v1/reports/export.csv${qs ? `?${qs}` : ""}`; }
+export function listFinancialTransactions(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<{ items: FinancialTransaction[] }>(`/api/v1/financeiro/movimentacoes${qs ? `?${qs}` : ""}`); }
+export function getFinancialTransaction(id: string) { return req<FinancialTransaction>(`/api/v1/financeiro/movimentacoes/${id}`); }
+export function createFinancialTransaction(payload: FinancialTransactionPayload) { return req<FinancialTransaction>("/api/v1/financeiro/movimentacoes", { method: "POST", body: JSON.stringify(payload) }); }
+export function updateFinancialTransaction(id: string, payload: FinancialTransactionPayload) { return req<FinancialTransaction>(`/api/v1/financeiro/movimentacoes/${id}`, { method: "PATCH", body: JSON.stringify(payload) }); }
+export function cancelFinancialTransaction(id: string) { return req<{ message: string }>(`/api/v1/financeiro/movimentacoes/${id}/cancelar`, { method: "PATCH" }); }
+export function financialSummary(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<FinancialSummary>(`/api/v1/financeiro/resumo${qs ? `?${qs}` : ""}`); }
+export function financialIncomeReport(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<{ summary: FinancialSummary; items: FinancialTransaction[]; groups: FinancialReportGroup[]; categories: FinancialReportGroup[] }>(`/api/v1/financeiro/relatorios/entradas${qs ? `?${qs}` : ""}`); }
+export function financialExpenseReport(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<{ summary: FinancialSummary; items: FinancialTransaction[]; groups: FinancialReportGroup[]; categories: FinancialReportGroup[] }>(`/api/v1/financeiro/relatorios/saidas${qs ? `?${qs}` : ""}`); }
+export function financialPaymentMethodsReport(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<{ items: FinancialReportGroup[] }>(`/api/v1/financeiro/relatorios/formas-pagamento${qs ? `?${qs}` : ""}`); }
+export function financialMonthlyReport(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<{ items: FinancialReportGroup[] }>(`/api/v1/financeiro/relatorios/mensal${qs ? `?${qs}` : ""}`); }
+export function financialExportURL(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return `/api/v1/financeiro/relatorios/export.csv${qs ? `?${qs}` : ""}`; }
 export function blockUser(id: string, payload: { reason: string; ends_at?: string }) { return req<{ message: string }>(`/api/v1/admin/users/${id}/block`, { method: "POST", body: JSON.stringify(payload) }); }
 export function unblockUser(id: string) { return req<{ message: string }>(`/api/v1/admin/users/${id}/unblock`, { method: "POST" }); }
 export function deleteUser(id: string) { return req<{ message: string }>(`/api/v1/admin/users/${id}`, { method: "DELETE" }); }

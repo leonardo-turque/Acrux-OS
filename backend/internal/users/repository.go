@@ -391,6 +391,9 @@ func (r *Repository) ApproveRegistrationWithAreas(ctx context.Context, id string
 			managerCount++
 		}
 	}
+	if managerCount > 1 {
+		return User{}, ErrInvalidRegistrationState
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return User{}, err
@@ -430,9 +433,6 @@ func (r *Repository) ApproveRegistrationWithAreas(ctx context.Context, id string
 	var user User
 	primaryArea := assignments[0].AreaSlug
 	role := "member"
-	if managerCount > 0 {
-		role = "manager"
-	}
 	const insertUser = `
 		INSERT INTO users (id, email, cpf_hash, cpf_last4, cpf_normalized, cpf_display, full_name, birth_date, phone, phone_normalized, phone_display, area, status, role, face_enrolled, email_verified_at)
 		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, 'approved', $11, true, $12)
@@ -545,7 +545,7 @@ func (r *Repository) CreateWithCredentialsAndFaceTemplate(ctx context.Context, u
 
 func (r *Repository) FindForPasswordLogin(ctx context.Context, identifierEmail string, cpfHash string, useCPF bool) (LookupResult, error) {
 	base := `
-		SELECT u.id, u.email, u.cpf_hash, u.cpf_last4, u.full_name, u.birth_date, u.phone, u.area, u.status, u.face_enrolled, u.email_verified_at, u.created_at, u.blocked_until, u.disabled_at, u.deleted_at, pc.password_hash
+		SELECT u.id, u.email, u.cpf_hash, u.cpf_last4, u.full_name, u.birth_date, u.phone, u.area, u.status, u.role, u.face_enrolled, u.email_verified_at, u.created_at, u.blocked_until, u.disabled_at, u.deleted_at, pc.password_hash
 		FROM users u
 		JOIN user_credentials pc ON pc.user_id = u.id
 		WHERE %s
@@ -558,7 +558,7 @@ func (r *Repository) FindForPasswordLogin(ctx context.Context, identifierEmail s
 	}
 	query := fmt.Sprintf(base, where)
 	var out LookupResult
-	if err := r.db.QueryRowContext(ctx, query, arg).Scan(&out.User.ID, &out.User.Email, &out.User.CPFHash, &out.User.CPFLast4, &out.User.FullName, &out.User.BirthDate, &out.User.Phone, &out.User.Area, &out.User.Status, &out.User.FaceEnrolled, &out.User.EmailVerifiedAt, &out.User.CreatedAt, &out.User.BlockedUntil, &out.User.DisabledAt, &out.User.DeletedAt, &out.PasswordHash); err != nil {
+	if err := r.db.QueryRowContext(ctx, query, arg).Scan(&out.User.ID, &out.User.Email, &out.User.CPFHash, &out.User.CPFLast4, &out.User.FullName, &out.User.BirthDate, &out.User.Phone, &out.User.Area, &out.User.Status, &out.User.Role, &out.User.FaceEnrolled, &out.User.EmailVerifiedAt, &out.User.CreatedAt, &out.User.BlockedUntil, &out.User.DisabledAt, &out.User.DeletedAt, &out.PasswordHash); err != nil {
 		return LookupResult{}, err
 	}
 	return out, nil
@@ -566,12 +566,12 @@ func (r *Repository) FindForPasswordLogin(ctx context.Context, identifierEmail s
 
 func (r *Repository) FindUserByID(ctx context.Context, userID string) (User, error) {
 	const query = `
-		SELECT id, email, cpf_hash, cpf_last4, full_name, birth_date, phone, area, status, face_enrolled, email_verified_at, created_at, blocked_until, disabled_at, deleted_at
+		SELECT id, email, cpf_hash, cpf_last4, full_name, birth_date, phone, area, status, role, face_enrolled, email_verified_at, created_at, blocked_until, disabled_at, deleted_at
 		FROM users
 		WHERE id = $1 AND deleted_at IS NULL
 	`
 	var u User
-	if err := r.db.QueryRowContext(ctx, query, userID).Scan(&u.ID, &u.Email, &u.CPFHash, &u.CPFLast4, &u.FullName, &u.BirthDate, &u.Phone, &u.Area, &u.Status, &u.FaceEnrolled, &u.EmailVerifiedAt, &u.CreatedAt, &u.BlockedUntil, &u.DisabledAt, &u.DeletedAt); err != nil {
+	if err := r.db.QueryRowContext(ctx, query, userID).Scan(&u.ID, &u.Email, &u.CPFHash, &u.CPFLast4, &u.FullName, &u.BirthDate, &u.Phone, &u.Area, &u.Status, &u.Role, &u.FaceEnrolled, &u.EmailVerifiedAt, &u.CreatedAt, &u.BlockedUntil, &u.DisabledAt, &u.DeletedAt); err != nil {
 		return User{}, err
 	}
 	return u, nil
@@ -579,7 +579,7 @@ func (r *Repository) FindUserByID(ctx context.Context, userID string) (User, err
 
 func (r *Repository) FindForFaceLogin(ctx context.Context, identifierEmail string, cpfHash string, useCPF bool) (User, error) {
 	base := `
-		SELECT id, email, cpf_hash, cpf_last4, full_name, birth_date, phone, area, status, face_enrolled, email_verified_at, created_at, blocked_until, disabled_at, deleted_at
+		SELECT id, email, cpf_hash, cpf_last4, full_name, birth_date, phone, area, status, role, face_enrolled, email_verified_at, created_at, blocked_until, disabled_at, deleted_at
 		FROM users
 		WHERE %s AND deleted_at IS NULL
 	`
@@ -984,7 +984,7 @@ func (r *Repository) AdminUpdateEmail(ctx context.Context, userID, email string)
 
 func scanUser(row interface{ Scan(dest ...any) error }) (User, error) {
 	var u User
-	if err := row.Scan(&u.ID, &u.Email, &u.CPFHash, &u.CPFLast4, &u.FullName, &u.BirthDate, &u.Phone, &u.Area, &u.Status, &u.FaceEnrolled, &u.EmailVerifiedAt, &u.CreatedAt, &u.BlockedUntil, &u.DisabledAt, &u.DeletedAt); err != nil {
+	if err := row.Scan(&u.ID, &u.Email, &u.CPFHash, &u.CPFLast4, &u.FullName, &u.BirthDate, &u.Phone, &u.Area, &u.Status, &u.Role, &u.FaceEnrolled, &u.EmailVerifiedAt, &u.CreatedAt, &u.BlockedUntil, &u.DisabledAt, &u.DeletedAt); err != nil {
 		return User{}, err
 	}
 	return u, nil

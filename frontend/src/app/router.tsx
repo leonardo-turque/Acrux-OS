@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AdminProtectedRoute } from "../components/AdminProtectedRoute";
+import { FinanceProtectedRoute } from "../components/FinanceProtectedRoute";
 import { ManagerProtectedRoute } from "../components/ManagerProtectedRoute";
 import { ProtectedRoute } from "../components/ProtectedRoute";
 
@@ -19,6 +20,7 @@ const VerifyEmailPage = lazy(() => import("../features/auth/VerifyEmailPage").th
 const CalendarPage = lazy(() => import("../features/calendar/CalendarPage").then((module) => ({ default: module.CalendarPage })));
 const DashboardPage = lazy(() => import("../features/dashboard/DashboardPage").then((module) => ({ default: module.DashboardPage })));
 const FaceLoginPage = lazy(() => import("../features/facial/FaceLoginPage").then((module) => ({ default: module.FaceLoginPage })));
+const FinancePage = lazy(() => import("../features/finance/FinancePage").then((module) => ({ default: module.FinancePage })));
 const ManagerAdjustmentsPage = lazy(() => import("../features/manager/ManagerAdjustmentsPage").then((module) => ({ default: module.ManagerAdjustmentsPage })));
 const ManagerEventsPage = lazy(() => import("../features/manager/ManagerEventsPage").then((module) => ({ default: module.ManagerEventsPage })));
 const ReportsPage = lazy(() => import("../features/reports/ReportsPage").then((module) => ({ default: module.ReportsPage })));
@@ -28,6 +30,7 @@ const suspensePage = (page: JSX.Element) => <Suspense fallback={<div className="
 const protectedPage = (page: JSX.Element) => <ProtectedRoute>{suspensePage(page)}</ProtectedRoute>;
 const adminPage = (page: JSX.Element) => <AdminProtectedRoute>{suspensePage(page)}</AdminProtectedRoute>;
 const managerPage = (page: JSX.Element) => <ManagerProtectedRoute>{suspensePage(page)}</ManagerProtectedRoute>;
+const financePage = (page: JSX.Element) => <FinanceProtectedRoute>{suspensePage(page)}</FinanceProtectedRoute>;
 
 export function AppRouter() {
   return <Routes>
@@ -51,6 +54,7 @@ export function AppRouter() {
     <Route path="/manager/adjustments" element={managerPage(<ManagerAdjustmentsPage />)} />
     <Route path="/manager/reports" element={managerPage(<ReportsPage />)} />
     <Route path="/reports" element={managerPage(<ReportsPage />)} />
+    <Route path="/financeiro" element={financePage(<FinancePage />)} />
     <Route path="/admin" element={adminPage(<AdminPage />)} />
     <Route path="/admin/registrations" element={adminPage(<RegistrationsPage />)} />
     <Route path="/admin/registrations/:id" element={adminPage(<RegistrationDetailPage />)} />
@@ -59,6 +63,7 @@ export function AppRouter() {
     <Route path="/admin/events" element={adminPage(<ManagerEventsPage />)} />
     <Route path="/admin/adjustments" element={adminPage(<ManagerAdjustmentsPage />)} />
     <Route path="/admin/reports" element={adminPage(<ReportsPage />)} />
+    <Route path="/admin/financeiro" element={financePage(<FinancePage />)} />
     <Route path="/admin/access" element={adminPage(<AdminAccessPage />)} />
     <Route path="/admin/settings" element={adminPage(<AdminSettingsPage />)} />
     <Route path="*" element={<Navigate to="/login" replace />} />

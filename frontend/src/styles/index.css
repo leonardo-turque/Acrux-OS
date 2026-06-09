@@ -598,6 +598,10 @@ p { color: var(--muted); line-height: 1.55; }
 
 .chart-card header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1rem; }
 .chart-card h3 { margin: 0; }
+.finance-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.75fr); gap: 1rem; align-items: start; }
+.finance-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.85rem; align-items: end; }
+.finance-row span { display: grid; gap: 0.15rem; }
+.finance-row small { color: var(--muted); font-weight: 600; }
 .chart-list { display: grid; gap: 0.6rem; }
 .chart-row {
   display: grid;
@@ -1154,7 +1158,7 @@ p { color: var(--muted); line-height: 1.55; }
   .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-dashboard-grid { grid-template-columns: 1fr; }
   .admin-requests-panel { grid-row: auto; }
-  .table-row, .detail-grid, .form-stack.two-col, .member-row, .admin-edit-grid { grid-template-columns: 1fr; }
+  .table-row, .detail-grid, .form-stack.two-col, .member-row, .admin-edit-grid, .finance-grid { grid-template-columns: 1fr; }
   .password-requirements ul { grid-template-columns: 1fr; }
   .section-head { display: grid; }
   .page-header { display: grid; align-items: start; }

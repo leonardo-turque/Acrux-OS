@@ -225,8 +225,9 @@ func (s *Server) serializeAdminUser(ctx context.Context, u users.User) map[strin
 	if err != nil {
 		out["areas"] = []map[string]any{}
 		out["permissions"] = map[string]any{
-			"admin":   firstNonEmpty(u.Role, "member") == "admin",
-			"manager": firstNonEmpty(u.Role, "member") == "manager",
+			"admin":        firstNonEmpty(u.Role, "member") == "admin",
+			"manager":      firstNonEmpty(u.Role, "member") == "manager",
+			"area_manager": false,
 		}
 		return out
 	}
@@ -244,8 +245,9 @@ func (s *Server) serializeAdminUser(ctx context.Context, u users.User) map[strin
 	}
 	out["areas"] = serializedAreas
 	out["permissions"] = map[string]any{
-		"admin":   firstNonEmpty(u.Role, "member") == "admin",
-		"manager": manager || firstNonEmpty(u.Role, "member") == "manager",
+		"admin":        firstNonEmpty(u.Role, "member") == "admin",
+		"manager":      firstNonEmpty(u.Role, "member") == "manager",
+		"area_manager": manager,
 	}
 	return out
 }
@@ -273,10 +275,11 @@ func (s *Server) serializeAuthenticatedUser(ctx context.Context, u users.User) m
 	if err != nil {
 		out["areas"] = []map[string]any{}
 		out["permissions"] = map[string]any{
-			"admin":   false,
-			"manager": false,
+			"admin":        false,
+			"manager":      firstNonEmpty(u.Role, "member") == "manager",
+			"area_manager": false,
 		}
-		out["role"] = "member"
+		out["role"] = firstNonEmpty(u.Role, "member")
 		return out
 	}
 
@@ -301,10 +304,11 @@ func (s *Server) serializeAuthenticatedUser(ctx context.Context, u users.User) m
 
 	out["areas"] = serializedAreas
 	out["permissions"] = map[string]any{
-		"admin":   false,
-		"manager": manager,
+		"admin":        false,
+		"manager":      firstNonEmpty(u.Role, "member") == "manager",
+		"area_manager": manager,
 	}
-	out["role"] = role
+	out["role"] = firstNonEmpty(u.Role, role)
 	return out
 }
 

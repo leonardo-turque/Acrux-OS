@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { CalendarDays, Clock3, LayoutDashboard, LogOut, Settings, FileText, SlidersHorizontal } from "lucide-react";
+import { CalendarDays, CircleDollarSign, Clock3, LayoutDashboard, LogOut, Settings, FileText, SlidersHorizontal } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Badge, Button } from "../components/ui";
 import { BrandMark } from "../components/ui/BrandMark";
@@ -39,13 +39,16 @@ function useDashboardShellData() {
     { to: "/manager/adjustments", label: "Ajustes", icon: SlidersHorizontal },
     { to: "/manager/reports", label: "Relatórios", icon: FileText },
   ] : [];
+  const financeLinks: NavItem[] = permissions.isPrincipalManager ? [
+    { to: "/financeiro", label: "Financeiro", icon: CircleDollarSign },
+  ] : [];
 
   async function signOut() {
     await auth.signOut();
     navigate("/login");
   }
 
-  return { auth, permissions, location, areas, links, managerLinks, signOut };
+  return { auth, permissions, location, areas, links, managerLinks, financeLinks, signOut };
 }
 
 function NavLinks({ items, activePath, onNavigate }: { items: NavItem[]; activePath: string; onNavigate?: () => void }) {
@@ -65,7 +68,7 @@ function NavLinks({ items, activePath, onNavigate }: { items: NavItem[]; activeP
 }
 
 export function DesktopDashboardLayout({ children }: { children: ReactNode }) {
-  const { auth, permissions, location, areas, links, managerLinks, signOut } = useDashboardShellData();
+  const { auth, permissions, location, areas, links, managerLinks, financeLinks, signOut } = useDashboardShellData();
   return (
     <main className="desktop-shell">
       <aside className="desktop-sidebar">
@@ -83,6 +86,8 @@ export function DesktopDashboardLayout({ children }: { children: ReactNode }) {
             <NavLinks items={links} activePath={location.pathname} />
             {managerLinks.length ? <div className="nav-separator">Gestão</div> : null}
             <NavLinks items={managerLinks} activePath={location.pathname} />
+            {financeLinks.length ? <div className="nav-separator">Equipe</div> : null}
+            <NavLinks items={financeLinks} activePath={location.pathname} />
           </nav>
         </div>
         <div className="sidebar-footer">
@@ -98,7 +103,7 @@ export function DesktopDashboardLayout({ children }: { children: ReactNode }) {
 }
 
 export function MobileDashboardLayout({ children }: { children: ReactNode }) {
-  const { auth, permissions, location, areas, links, managerLinks, signOut } = useDashboardShellData();
+  const { auth, permissions, location, areas, links, managerLinks, financeLinks, signOut } = useDashboardShellData();
   const [open, setOpen] = useState(false);
   return (
     <main className="mobile-shell">
@@ -120,6 +125,8 @@ export function MobileDashboardLayout({ children }: { children: ReactNode }) {
                 <NavLinks items={links} activePath={location.pathname} onNavigate={() => setOpen(false)} />
                 {managerLinks.length ? <div className="nav-separator">Gestão</div> : null}
                 <NavLinks items={managerLinks} activePath={location.pathname} onNavigate={() => setOpen(false)} />
+                {financeLinks.length ? <div className="nav-separator">Equipe</div> : null}
+                <NavLinks items={financeLinks} activePath={location.pathname} onNavigate={() => setOpen(false)} />
               </nav>
             </div>
             <Button variant="ghost" onClick={signOut}><LogOut size={16} aria-hidden="true" />Sair</Button>
