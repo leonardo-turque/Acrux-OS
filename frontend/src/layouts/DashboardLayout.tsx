@@ -13,7 +13,7 @@ type NavItem = { to: string; label: string; icon: typeof LayoutDashboard };
 function useMobileLayout() {
   const [mobile, setMobile] = useState(false);
   useEffect(() => {
-    const query = window.matchMedia("(max-width: 760px)");
+    const query = window.matchMedia("(max-width: 860px)");
     const update = () => setMobile(query.matches);
     update();
     query.addEventListener("change", update);
