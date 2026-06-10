@@ -163,6 +163,11 @@ export type FinancialSummary = {
   transactions_count: number;
   largest_income_cents: number;
   largest_expense_cents: number;
+  sales_gross_cents?: number;
+  sales_cost_cents?: number;
+  sales_profit_cents?: number;
+  sales_count?: number;
+  sales_quantity?: number;
 };
 export type FinancialReportGroup = {
   key: string;
@@ -173,6 +178,70 @@ export type FinancialReportGroup = {
   income_cents?: number;
   expense_cents?: number;
   balance_cents?: number;
+};
+export type Product = {
+  id: string;
+  name: string;
+  description: string;
+  sale_price_cents: number;
+  cost_price_cents: number;
+  minimum_sale_quantity: number;
+  unit_profit_cents: number;
+  minimum_sale_revenue_cents: number;
+  minimum_sale_cost_cents: number;
+  minimum_sale_profit_cents: number;
+  status: "active" | "inactive";
+  created_by_name?: string;
+  updated_by_name?: string;
+  created_at: string;
+  updated_at: string;
+};
+export type ProductPayload = {
+  name: string;
+  description?: string;
+  sale_price_cents: number;
+  cost_price_cents: number;
+  minimum_sale_quantity: number;
+  status?: "active" | "inactive";
+};
+export type Sale = {
+  id: string;
+  product_id: string;
+  product_name: string;
+  quantity: number;
+  unit_sale_price_cents: number;
+  unit_cost_price_cents: number;
+  gross_amount_cents: number;
+  total_cost_cents: number;
+  profit_cents: number;
+  payment_method: string;
+  buyer_name: string;
+  notes: string;
+  financial_transaction_id?: string | null;
+  created_by_name?: string;
+  status: "active" | "cancelled";
+  created_at: string;
+  updated_at: string;
+  cancelled_at?: string | null;
+};
+export type SalePayload = {
+  product_id: string;
+  quantity: number;
+  payment_method: string;
+  buyer_name?: string;
+  notes?: string;
+  date?: string;
+};
+export type ProductSalesReport = {
+  product_id: string;
+  product_name: string;
+  quantity_sold: number;
+  gross_amount_cents: number;
+  total_cost_cents: number;
+  profit_cents: number;
+  sales_count: number;
+  average_ticket_cents: number;
+  margin_percent: number;
 };
 
 export function listAreas() { return req<{ items: Area[] }>("/api/v1/areas"); }
@@ -214,7 +283,18 @@ export function financialIncomeReport(params: Record<string, string> = {}) { con
 export function financialExpenseReport(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<{ summary: FinancialSummary; items: FinancialTransaction[]; groups: FinancialReportGroup[]; categories: FinancialReportGroup[] }>(`/api/v1/financeiro/relatorios/saidas${qs ? `?${qs}` : ""}`); }
 export function financialPaymentMethodsReport(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<{ items: FinancialReportGroup[] }>(`/api/v1/financeiro/relatorios/formas-pagamento${qs ? `?${qs}` : ""}`); }
 export function financialMonthlyReport(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<{ items: FinancialReportGroup[] }>(`/api/v1/financeiro/relatorios/mensal${qs ? `?${qs}` : ""}`); }
+export function financialProductReport(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<{ items: ProductSalesReport[] }>(`/api/v1/financeiro/relatorios/produtos${qs ? `?${qs}` : ""}`); }
+export function financialProfitReport(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<{ gross_amount_cents: number; total_cost_cents: number; profit_cents: number; quantity_sold: number; sales_count: number; items: ProductSalesReport[] }>(`/api/v1/financeiro/relatorios/lucro${qs ? `?${qs}` : ""}`); }
 export function financialExportURL(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return `/api/v1/financeiro/relatorios/export.csv${qs ? `?${qs}` : ""}`; }
+export function listProducts(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<{ items: Product[] }>(`/api/v1/produtos${qs ? `?${qs}` : ""}`); }
+export function getProduct(id: string) { return req<Product>(`/api/v1/produtos/${id}`); }
+export function createProduct(payload: ProductPayload) { return req<Product>("/api/v1/produtos", { method: "POST", body: JSON.stringify(payload) }); }
+export function updateProduct(id: string, payload: ProductPayload) { return req<Product>(`/api/v1/produtos/${id}`, { method: "PATCH", body: JSON.stringify(payload) }); }
+export function activateProduct(id: string) { return req<Product>(`/api/v1/produtos/${id}/ativar`, { method: "PATCH" }); }
+export function deactivateProduct(id: string) { return req<Product>(`/api/v1/produtos/${id}/desativar`, { method: "PATCH" }); }
+export function listSales(params: Record<string, string> = {}) { const qs = new URLSearchParams(params).toString(); return req<{ items: Sale[] }>(`/api/v1/vendas${qs ? `?${qs}` : ""}`); }
+export function createSale(payload: SalePayload) { return req<Sale>("/api/v1/vendas", { method: "POST", body: JSON.stringify(payload) }); }
+export function cancelSale(id: string) { return req<{ message: string }>(`/api/v1/vendas/${id}/cancelar`, { method: "PATCH" }); }
 export function blockUser(id: string, payload: { reason: string; ends_at?: string }) { return req<{ message: string }>(`/api/v1/admin/users/${id}/block`, { method: "POST", body: JSON.stringify(payload) }); }
 export function unblockUser(id: string) { return req<{ message: string }>(`/api/v1/admin/users/${id}/unblock`, { method: "POST" }); }
 export function deleteUser(id: string) { return req<{ message: string }>(`/api/v1/admin/users/${id}`, { method: "DELETE" }); }

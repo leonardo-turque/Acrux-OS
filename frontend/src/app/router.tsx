@@ -21,6 +21,7 @@ const CalendarPage = lazy(() => import("../features/calendar/CalendarPage").then
 const DashboardPage = lazy(() => import("../features/dashboard/DashboardPage").then((module) => ({ default: module.DashboardPage })));
 const FaceLoginPage = lazy(() => import("../features/facial/FaceLoginPage").then((module) => ({ default: module.FaceLoginPage })));
 const FinancePage = lazy(() => import("../features/finance/FinancePage").then((module) => ({ default: module.FinancePage })));
+const ProductsPage = lazy(() => import("../features/products/ProductsPage").then((module) => ({ default: module.ProductsPage })));
 const ManagerAdjustmentsPage = lazy(() => import("../features/manager/ManagerAdjustmentsPage").then((module) => ({ default: module.ManagerAdjustmentsPage })));
 const ManagerEventsPage = lazy(() => import("../features/manager/ManagerEventsPage").then((module) => ({ default: module.ManagerEventsPage })));
 const ReportsPage = lazy(() => import("../features/reports/ReportsPage").then((module) => ({ default: module.ReportsPage })));
@@ -55,6 +56,7 @@ export function AppRouter() {
     <Route path="/manager/reports" element={managerPage(<ReportsPage />)} />
     <Route path="/reports" element={managerPage(<ReportsPage />)} />
     <Route path="/financeiro" element={financePage(<FinancePage />)} />
+    <Route path="/produtos" element={financePage(<ProductsPage />)} />
     <Route path="/admin" element={adminPage(<AdminPage />)} />
     <Route path="/admin/registrations" element={adminPage(<RegistrationsPage />)} />
     <Route path="/admin/registrations/:id" element={adminPage(<RegistrationDetailPage />)} />
@@ -64,6 +66,7 @@ export function AppRouter() {
     <Route path="/admin/adjustments" element={adminPage(<ManagerAdjustmentsPage />)} />
     <Route path="/admin/reports" element={adminPage(<ReportsPage />)} />
     <Route path="/admin/financeiro" element={financePage(<FinancePage />)} />
+    <Route path="/admin/produtos" element={financePage(<ProductsPage />)} />
     <Route path="/admin/access" element={adminPage(<AdminAccessPage />)} />
     <Route path="/admin/settings" element={adminPage(<AdminSettingsPage />)} />
     <Route path="*" element={<Navigate to="/login" replace />} />

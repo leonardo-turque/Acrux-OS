@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useState } from "react";
-import { BarChart3, CalendarDays, CircleDollarSign, ClipboardCheck, FileText, KeyRound, LayoutDashboard, LogOut, Settings, SlidersHorizontal, Users } from "lucide-react";
+import { BarChart3, CalendarDays, CircleDollarSign, ClipboardCheck, FileText, KeyRound, LayoutDashboard, LogOut, Package, Settings, SlidersHorizontal, Users } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { FacialVerificationModal } from "../components/facial/FacialVerificationModal";
 import { Alert, Button, Modal } from "../components/ui";
@@ -44,6 +44,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     { to: "/admin/adjustments", label: "Ajustes", icon: SlidersHorizontal },
     { to: "/admin/reports", label: "Relatórios", icon: BarChart3 },
     { to: "/admin/financeiro", label: "Financeiro", icon: CircleDollarSign },
+    { to: "/admin/produtos", label: "Produtos", icon: Package },
     { to: "/admin/access", label: "Acesso", icon: KeyRound },
     { to: "/admin/settings", label: "Meu perfil", icon: Settings },
   ];

@@ -141,6 +141,10 @@ func TestFinancialSummaryUsesIntegerCents(t *testing.T) {
 		WithArgs("", "", "active", "").
 		WillReturnRows(sqlmock.NewRows([]string{"income", "expenses", "count", "max_income", "max_expense"}).
 			AddRow(int64(10001), int64(3334), 3, int64(10001), int64(3334)))
+	mock.ExpectQuery(`SELECT COALESCE\(SUM\(gross_amount_cents\),0\)`).
+		WithArgs("", "").
+		WillReturnRows(sqlmock.NewRows([]string{"gross", "cost", "profit", "count", "quantity"}).
+			AddRow(int64(3000), int64(1200), int64(1800), 1, 10))
 
 	data, err := repo.FinancialSummary(ctx, actorID, false, FinancialFilters{Status: "active"})
 	if err != nil {
@@ -148,6 +152,9 @@ func TestFinancialSummaryUsesIntegerCents(t *testing.T) {
 	}
 	if data["balance_cents"] != int64(6667) {
 		t.Fatalf("unexpected balance: %#v", data)
+	}
+	if data["sales_profit_cents"] != int64(1800) {
+		t.Fatalf("unexpected sales profit: %#v", data)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)

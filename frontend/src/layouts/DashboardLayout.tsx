@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { CalendarDays, CircleDollarSign, Clock3, LayoutDashboard, LogOut, Settings, FileText, SlidersHorizontal } from "lucide-react";
+import { CalendarDays, CircleDollarSign, Clock3, LayoutDashboard, LogOut, Package, Settings, FileText, SlidersHorizontal } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Badge, Button } from "../components/ui";
 import { BrandMark } from "../components/ui/BrandMark";
@@ -41,6 +41,7 @@ function useDashboardShellData() {
   ] : [];
   const financeLinks: NavItem[] = permissions.isUser ? [
     { to: "/financeiro", label: "Financeiro", icon: CircleDollarSign },
+    { to: "/produtos", label: "Produtos", icon: Package },
   ] : [];
 
   async function signOut() {

@@ -8,7 +8,9 @@ import {
   FinancialSummary,
   FinancialTransaction,
   FinancialTransactionPayload,
+  Product,
   cancelFinancialTransaction,
+  createSale,
   createFinancialTransaction,
   financialExportURL,
   financialIncomeReport,
@@ -17,6 +19,7 @@ import {
   financialPaymentMethodsReport,
   financialSummary,
   listFinancialTransactions,
+  listProducts,
   updateFinancialTransaction,
 } from "../../lib/api";
 import { useAuth, usePermissions } from "../../lib/auth";
@@ -55,6 +58,7 @@ const expenseDestinations = [
 ] as const;
 
 type FormState = {
+  mode: "manual" | "sale";
   type: "entrada" | "saida";
   amount: string;
   date: string;
@@ -64,9 +68,13 @@ type FormState = {
   direction_name: string;
   description: string;
   notes: string;
+  product_id: string;
+  quantity: string;
+  buyer_name: string;
 };
 
 const emptyForm = (): FormState => ({
+  mode: "manual",
   type: "entrada",
   amount: "",
   date: new Date().toISOString().slice(0, 10),
@@ -76,6 +84,9 @@ const emptyForm = (): FormState => ({
   direction_name: "",
   description: "",
   notes: "",
+  product_id: "",
+  quantity: "",
+  buyer_name: "",
 });
 
 function money(cents = 0) {
@@ -126,6 +137,7 @@ export function FinancePage() {
   const [payments, setPayments] = useState<FinancialReportGroup[]>([]);
   const [incomeGroups, setIncomeGroups] = useState<FinancialReportGroup[]>([]);
   const [expenseGroups, setExpenseGroups] = useState<FinancialReportGroup[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
   const [filters, setFilters] = useState({ type: "", from: "", to: "", category: "", payment_method: "", status: "active", sort: "" });
   const [form, setForm] = useState<FormState>(emptyForm);
   const [editing, setEditing] = useState<FinancialTransaction | null>(null);
@@ -141,7 +153,7 @@ export function FinancePage() {
     setLoading(true);
     try {
       const month = monthRange();
-      const [list, sum, monthSum, monthReport, paymentReport, incomeReport, expenseReport] = await Promise.all([
+      const [list, sum, monthSum, monthReport, paymentReport, incomeReport, expenseReport, productList] = await Promise.all([
         listFinancialTransactions(params),
         financialSummary(params),
         financialSummary(month),
@@ -149,6 +161,7 @@ export function FinancePage() {
         financialPaymentMethodsReport(params),
         financialIncomeReport(params),
         financialExpenseReport(params),
+        listProducts({ status: "active" }),
       ]);
       setItems(list.items ?? []);
       setSummary(sum);
@@ -157,6 +170,7 @@ export function FinancePage() {
       setPayments(paymentReport.items ?? []);
       setIncomeGroups(incomeReport.groups ?? []);
       setExpenseGroups(expenseReport.groups ?? []);
+      setProducts(productList.items ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Falha ao carregar financeiro");
     } finally {
@@ -184,6 +198,7 @@ export function FinancePage() {
     }
     setEditing(item);
     setForm({
+      mode: "manual",
       type: item.type,
       amount: brlFromCents(item.amount_cents),
       date: item.date,
@@ -193,6 +208,9 @@ export function FinancePage() {
       direction_name: item.type === "entrada" ? item.source_name || "" : item.destination_name || "",
       description: item.description,
       notes: item.notes ?? "",
+      product_id: "",
+      quantity: "",
+      buyer_name: "",
     });
     setFormOpen(true);
     setDetails(null);
@@ -231,6 +249,26 @@ export function FinancePage() {
       setError("Apenas Admin ou membros da área Gestão podem administrar registros financeiros.");
       return;
     }
+    if (!editing && form.mode === "sale") {
+      const product = products.find((item) => item.id === form.product_id);
+      const quantity = Number.parseInt(form.quantity, 10);
+      if (!product || !Number.isFinite(quantity) || quantity < product.minimum_sale_quantity) {
+        setError("Escolha um produto ativo e informe uma quantidade igual ou maior que a mínima.");
+        return;
+      }
+      await createSale({
+        product_id: product.id,
+        quantity,
+        payment_method: form.payment_method,
+        buyer_name: form.buyer_name.trim(),
+        notes: form.notes.trim(),
+        date: form.date,
+      });
+      setMessage("Venda registrada e vinculada ao financeiro.");
+      setFormOpen(false);
+      await load();
+      return;
+    }
     const payload = payloadFromForm();
     if (!payload) return;
     if (editing) {
@@ -263,6 +301,11 @@ export function FinancePage() {
     saidas: (item.expense_cents ?? 0) / 100,
     saldo: (item.balance_cents ?? 0) / 100,
   }));
+  const selectedProduct = products.find((item) => item.id === form.product_id);
+  const saleQuantity = Number.parseInt(form.quantity, 10) || 0;
+  const saleGross = selectedProduct ? selectedProduct.sale_price_cents * saleQuantity : 0;
+  const saleCost = selectedProduct ? selectedProduct.cost_price_cents * saleQuantity : 0;
+  const saleProfit = saleGross - saleCost;
 
   return (
     <Layout>
@@ -281,7 +324,8 @@ export function FinancePage() {
         <StatCard label="Entradas do mês" value={money(monthlySummary?.total_income_cents ?? 0)} />
         <StatCard label="Saídas do mês" value={money(monthlySummary?.total_expense_cents ?? 0)} />
         <StatCard label="Saldo do mês" value={money(monthlySummary?.balance_cents ?? 0)} />
-        <StatCard label="Movimentações no mês" value={monthlySummary?.transactions_count ?? 0} />
+        <StatCard label="Lucro em vendas" value={money(summary?.sales_profit_cents ?? 0)} />
+        <StatCard label="Itens vendidos" value={summary?.sales_quantity ?? 0} />
       </section>
 
       <Card>
@@ -377,27 +421,62 @@ export function FinancePage() {
       {formOpen ? (
         <Modal title={editing ? "Editar movimentação" : "Nova movimentação"} onClose={() => setFormOpen(false)} size="lg">
           <form className="form-stack two-col" onSubmit={submit}>
-            <Select label="Tipo" value={form.type} onChange={(event) => {
-              const type = event.target.value as "entrada" | "saida";
-              setForm({ ...form, type, direction_type: type === "entrada" ? "patrocinio" : "compra_pecas" });
-            }} required>
-              <option value="entrada">Entrada</option>
-              <option value="saida">Saída</option>
-            </Select>
-            <Input label="Valor" inputMode="decimal" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} required />
-            <Input label="Data" type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} required />
-            <Input label="Categoria" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} required />
-            <Select label="Forma de pagamento" value={form.payment_method} onChange={(event) => setForm({ ...form, payment_method: event.target.value })} required>
-              {paymentMethods.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </Select>
-            <Select label={form.type === "entrada" ? "Origem da entrada" : "Destino da saída"} value={form.direction_type} onChange={(event) => setForm({ ...form, direction_type: event.target.value })} required>
-              {(form.type === "entrada" ? incomeSources : expenseDestinations).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </Select>
-            <Input label={form.type === "entrada" ? "Nome da origem" : "Favorecido/fornecedor"} value={form.direction_name} onChange={(event) => setForm({ ...form, direction_name: event.target.value })} required />
-            <Input label="Descrição" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} required />
-            <Textarea label="Observações" value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
+            {!editing ? (
+              <Select label="Modo de registro" value={form.mode} onChange={(event) => setForm({ ...form, mode: event.target.value as FormState["mode"], type: "entrada" })}>
+                <option value="manual">Entrada ou saída manual</option>
+                <option value="sale">Venda de produto</option>
+              </Select>
+            ) : null}
+            {form.mode === "sale" && !editing ? (
+              <>
+                <Select label="Produto" value={form.product_id} onChange={(event) => {
+                  const product = products.find((item) => item.id === event.target.value);
+                  setForm({ ...form, product_id: event.target.value, quantity: product ? String(product.minimum_sale_quantity) : form.quantity });
+                }} required>
+                  <option value="">Selecione</option>
+                  {products.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </Select>
+                <Input label="Quantidade vendida" type="number" min={selectedProduct?.minimum_sale_quantity ?? 1} value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })} required />
+                <Select label="Forma de pagamento" value={form.payment_method} onChange={(event) => setForm({ ...form, payment_method: event.target.value })} required>
+                  {paymentMethods.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </Select>
+                <Input label="Comprador (opcional)" value={form.buyer_name} onChange={(event) => setForm({ ...form, buyer_name: event.target.value })} />
+                <Input label="Data" type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} required />
+                <Textarea label="Observações" value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
+                <div className="detail-grid">
+                  <p><strong>Venda por unidade</strong><span>{money(selectedProduct?.sale_price_cents ?? 0)}</span></p>
+                  <p><strong>Custo por unidade</strong><span>{money(selectedProduct?.cost_price_cents ?? 0)}</span></p>
+                  <p><strong>Quantidade mínima</strong><span>{selectedProduct?.minimum_sale_quantity ?? "-"}</span></p>
+                  <p><strong>Entrada bruta</strong><span>{money(saleGross)}</span></p>
+                  <p><strong>Custo total</strong><span>{money(saleCost)}</span></p>
+                  <p><strong>Lucro</strong><span>{money(saleProfit)}</span></p>
+                </div>
+              </>
+            ) : (
+              <>
+                <Select label="Tipo" value={form.type} onChange={(event) => {
+                  const type = event.target.value as "entrada" | "saida";
+                  setForm({ ...form, type, direction_type: type === "entrada" ? "patrocinio" : "compra_pecas" });
+                }} required>
+                  <option value="entrada">Entrada</option>
+                  <option value="saida">Saída</option>
+                </Select>
+                <Input label="Valor" inputMode="decimal" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} required />
+                <Input label="Data" type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} required />
+                <Input label="Categoria" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} required />
+                <Select label="Forma de pagamento" value={form.payment_method} onChange={(event) => setForm({ ...form, payment_method: event.target.value })} required>
+                  {paymentMethods.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </Select>
+                <Select label={form.type === "entrada" ? "Origem da entrada" : "Destino da saída"} value={form.direction_type} onChange={(event) => setForm({ ...form, direction_type: event.target.value })} required>
+                  {(form.type === "entrada" ? incomeSources : expenseDestinations).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </Select>
+                <Input label={form.type === "entrada" ? "Nome da origem" : "Favorecido/fornecedor"} value={form.direction_name} onChange={(event) => setForm({ ...form, direction_name: event.target.value })} required />
+                <Input label="Descrição" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} required />
+                <Textarea label="Observações" value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
+              </>
+            )}
             <div className="action-row">
-              <Button type="submit">{editing ? "Salvar alterações" : "Criar movimentação"}</Button>
+              <Button type="submit">{editing ? "Salvar alterações" : form.mode === "sale" ? "Registrar venda" : "Criar movimentação"}</Button>
               <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>Cancelar</Button>
             </div>
           </form>

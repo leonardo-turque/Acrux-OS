@@ -332,6 +332,18 @@ func (r *Repository) FinancialSummary(ctx context.Context, actorID string, admin
 	if err != nil {
 		return nil, err
 	}
+	var salesGross, salesCost, salesProfit int64
+	var salesCount, salesQuantity int
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(gross_amount_cents),0), COALESCE(SUM(total_cost_cents),0), COALESCE(SUM(profit_cents),0),
+		       COUNT(*), COALESCE(SUM(quantity),0)
+		FROM sales
+		WHERE status='active'
+		  AND ($1='' OR created_at::date >= $1::date)
+		  AND ($2='' OR created_at::date <= $2::date)
+	`, filters.From, filters.To).Scan(&salesGross, &salesCost, &salesProfit, &salesCount, &salesQuantity); err != nil {
+		return nil, err
+	}
 	return map[string]any{
 		"total_income_cents": income,
 		"total_expense_cents": expenses,
@@ -339,6 +351,11 @@ func (r *Repository) FinancialSummary(ctx context.Context, actorID string, admin
 		"transactions_count": count,
 		"largest_income_cents": maxIncome,
 		"largest_expense_cents": maxExpense,
+		"sales_gross_cents": salesGross,
+		"sales_cost_cents": salesCost,
+		"sales_profit_cents": salesProfit,
+		"sales_count": salesCount,
+		"sales_quantity": salesQuantity,
 	}, nil
 }
 
